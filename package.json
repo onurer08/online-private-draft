@@ -19,7 +19,7 @@
     "lint": "eslint ."
   },
   "dependencies": {
-    "@fontsource/barlow-condensed": "^5.2.6",
+    "@fontsource/barlow-condensed": "^6.0.1",
     "@fontsource/space-grotesk": "^5.2.6",
     "eafc-db-kit": "1.1.0",
     "framer-motion": "^12.0.0",
