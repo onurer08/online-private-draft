@@ -1,0 +1,173 @@
+@import "@fontsource/barlow-condensed/latin-600.css";
+@import "@fontsource/barlow-condensed/latin-700.css";
+@import "@fontsource/barlow-condensed/latin-800.css";
+@import "@fontsource/barlow-condensed/latin-800-italic.css";
+@import "@fontsource/barlow-condensed/latin-ext-600.css";
+@import "@fontsource/barlow-condensed/latin-ext-700.css";
+@import "@fontsource/barlow-condensed/latin-ext-800.css";
+@import "@fontsource/barlow-condensed/latin-ext-800-italic.css";
+@import "@fontsource/space-grotesk/latin-400.css";
+@import "@fontsource/space-grotesk/latin-500.css";
+@import "@fontsource/space-grotesk/latin-700.css";
+@import "@fontsource/space-grotesk/latin-ext-400.css";
+@import "@fontsource/space-grotesk/latin-ext-500.css";
+@import "@fontsource/space-grotesk/latin-ext-700.css";
+@import "tailwindcss";
+
+:root {
+  --opd-bg: #080a0d;
+  --opd-surface: #101419;
+  --opd-surface-elev: #171d24;
+  --opd-surface-deep: #0c0f14;
+  --opd-volt: #b8ff2c;
+  --opd-volt-dim: rgba(184, 255, 44, 0.14);
+  --opd-text: #f4f6f8;
+  --opd-text-muted: #98a2b3;
+  --opd-border: rgba(255, 255, 255, 0.08);
+  --opd-border-strong: rgba(255, 255, 255, 0.18);
+  --opd-danger: #e5484d;
+  --opd-warn: #f5a623;
+  --opd-gold: #d9b24c;
+  --font-display: "Barlow Condensed", sans-serif;
+  --font-body: "Space Grotesk", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background-color: var(--opd-bg);
+  color: var(--opd-text);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* High-contrast EA FC console focus ring for universal Gamepad & Keyboard nav */
+button:focus-visible,
+[data-gp-focusable="true"]:focus-visible,
+input:focus-visible {
+  outline: 2px solid #ffffff !important;
+  outline-offset: 2px;
+}
+
+[data-gp-active="true"] [data-gp-focused="true"] {
+  position: relative;
+  z-index: 5;
+}
+
+/* Title bar drag helpers */
+.app-drag {
+  -webkit-app-region: drag;
+}
+.app-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+/* Sharp EA FC chamfered architectural geometry */
+.chamfer-sm {
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px));
+}
+.chamfer-md {
+  clip-path: polygon(0 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+}
+.chamfer-tr {
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 0 100%);
+}
+.chamfer-badge {
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+}
+
+/* Subtle procedural stadium pitch geometry + diagonal floodlight wash */
+.stadium-canvas {
+  background-color: var(--opd-bg);
+  background-image:
+    linear-gradient(128deg, rgba(184, 255, 44, 0.045) 0%, rgba(184, 255, 44, 0) 34%),
+    linear-gradient(305deg, rgba(255, 255, 255, 0.025) 0%, rgba(255, 255, 255, 0) 40%),
+    linear-gradient(to right, rgba(255, 255, 255, 0.022) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.018) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 88px 88px, 88px 88px;
+}
+
+/* Thin dark custom scrollbar for internal lists ONLY */
+.opd-scroll {
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+.opd-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.opd-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.opd-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+}
+.opd-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(184, 255, 44, 0.55);
+}
+
+/* High-rated (88+) card diagonal foil sheen animation */
+@keyframes opdSheenSweep {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.72;
+  }
+  60% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: translateX(220%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+.card-sheen-active::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 245, 200, 0.55) 45%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  width: 55%;
+  pointer-events: none;
+  animation: opdSheenSweep 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Low-load paused animation class when window is blurred (Alt+Tab) */
+.opd-low-load *,
+.opd-low-load *::before,
+.opd-low-load *::after {
+  animation-play-state: paused !important;
+  transition-duration: 0ms !important;
+}
+
+/* Stadium pitch SVG container line aesthetic */
+.pitch-surface {
+  background:
+    linear-gradient(180deg, rgba(184, 255, 44, 0.06) 0%, rgba(18, 28, 20, 0.92) 50%, rgba(14, 22, 16, 0.96) 100%);
+}

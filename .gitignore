@@ -1,0 +1,38 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+out/
+release/
+
+# EA FC squad files (never commit copyrighted game files)
+*.squads
+Squads*
+!src/**/squads*
+!src/**/*Squads*
+!tests/**/*squads*
+!scripts/**/*squad*
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Logs & caches
+*.log
+npm-debug.log*
+.cache/
+*.tmp
+*.bak
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Internal planning notes & raw inspection dumps
+OPD_MASTER_PROMPT.md
+Online Private Draft OPD.txt
+scripts/phase0-*-output.txt

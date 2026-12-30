@@ -1,0 +1,36 @@
+appId: com.opd.online-private-draft
+productName: Online Private Draft
+directories:
+  output: release
+files:
+  - out/**/*
+  - package.json
+  - node_modules/**/*
+  - "!node_modules/eafc-db-kit/templates/**/*"
+  - "!node_modules/**/*.map"
+  - "!node_modules/**/*.d.ts"
+extraResources:
+  - from: node_modules/eafc-db-kit/templates/FC 27/fifa_ng_db-meta.xml
+    to: schemas/fifa_ng_db-meta.xml
+asar: true
+win:
+  icon: build/icon.ico
+  target:
+    - target: portable
+      arch:
+        - x64
+  artifactName: OPD.exe
+  signExecutable: false
+portable:
+  artifactName: OPD.exe
+linux:
+  target:
+    - target: AppImage
+      arch:
+        - x64
+  category: Game
+mac:
+  target:
+    - target: dmg
+    - target: zip
+  category: public.app-category.games
