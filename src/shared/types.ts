@@ -256,6 +256,15 @@ export interface Participant {
   readonly activeOffer: DraftOffer | null;
 }
 
+export type TradeSelectionStep = 'TARGET' | 'PROTECT' | 'UNWANTED';
+
+export interface TradeStepDraft {
+  readonly targetParticipantId?: string;
+  readonly targetPlayerId?: number;
+  readonly protectedPlayerId?: number;
+  readonly unwantedPlayerId?: number;
+}
+
 export interface TradeSubmission {
   readonly protectedPlayerIds: readonly number[];
   readonly targetParticipantId: string;
@@ -275,6 +284,8 @@ export interface TradeResolutionItem {
 
 export interface TradeState {
   readonly subPhase: 'SELECTING' | 'REVEAL_TARGETS' | 'REVEAL_RESULTS' | 'DONE';
+  readonly selectionStep: TradeSelectionStep;
+  readonly stepSubmittedParticipantIds: readonly string[];
   readonly currentRound: number;
   readonly totalRounds: 1 | 2 | 3;
   readonly lockCount: 1 | 2 | 3;
@@ -407,6 +418,16 @@ export interface CleanResultItem {
   readonly message?: string;
 }
 
+export interface HistoryPlayerSnapshot {
+  readonly playerId: number;
+  readonly name: string;
+  readonly shortName: string;
+  readonly overall: number;
+  readonly primaryPos: number;
+  readonly portraitUrl: string;
+  readonly slotKind: SlotKind;
+}
+
 export interface HistoryParticipantSnapshot {
   readonly id: string;
   readonly name: string;
@@ -415,7 +436,9 @@ export interface HistoryParticipantSnapshot {
   readonly formationName: string;
   readonly managerName: string | null;
   readonly avgOverall: number;
+  readonly captainPlayerId?: number | null;
   readonly playerIds: readonly number[];
+  readonly players?: readonly HistoryPlayerSnapshot[];
 }
 
 export interface HistoryEntry {

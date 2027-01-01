@@ -4,6 +4,7 @@ import {
   buildRevealedTargets,
   createBlindTradeState,
   resolveBlindTradeRound,
+  validateTradeStep,
   validateTradeSubmission,
 } from '../src/shared/tradeEngine';
 import type { Participant, PlayerCatalogEntry, TradeSubmission } from '../src/shared/types';
@@ -150,6 +151,8 @@ describe('blind PES 2018-style tradeEngine', () => {
     ]);
     const st = createBlindTradeState(1, 1);
     expect(st.subPhase).toBe('SELECTING');
+    expect(st.selectionStep).toBe('TARGET');
+    expect(st.stepSubmittedParticipantIds).toEqual([]);
 
     const out = resolveBlindTradeRound([p1, p2, p3], subs, pMap, 1, 55);
     const allIds = out.participants.flatMap(squadIdsOf);
@@ -157,5 +160,27 @@ describe('blind PES 2018-style tradeEngine', () => {
     expect(out.participants.every((p) => squadIdsOf(p).length === 23)).toBe(true);
     // Exactly one of p1/p3 got 200; the other was blocked!
     expect(out.results.filter((r) => r.targetPlayerId === 200 && r.status === 'STOLEN')).toHaveLength(1);
+  });
+
+  it('validates synchronized step-by-step TARGET -> PROTECT -> UNWANTED transitions', () => {
+    const p1 = makeParticipant('p1', p1Ids, 100);
+    const p2 = makeParticipant('p2', p2Ids, 200);
+
+    // Step 1: cannot target self or player not in opponent squad
+    expect(validateTradeStep(p1, 'TARGET', 100, 'p1', undefined, [p1, p2]).ok).toBe(false);
+    expect(validateTradeStep(p1, 'TARGET', 100, 'p2', undefined, [p1, p2]).ok).toBe(false);
+    expect(validateTradeStep(p1, 'TARGET', 200, 'p2', undefined, [p1, p2]).ok).toBe(true);
+
+    // Step 2: must protect own squad member
+    expect(validateTradeStep(p1, 'PROTECT', 200, undefined, { targetParticipantId: 'p2', targetPlayerId: 200 }, [p1, p2]).ok).toBe(false);
+    expect(validateTradeStep(p1, 'PROTECT', 100, undefined, { targetParticipantId: 'p2', targetPlayerId: 200 }, [p1, p2]).ok).toBe(true);
+
+    // Step 3: cannot pick protected player as unwanted, nor skip previous steps
+    const fullDraft = { targetParticipantId: 'p2', targetPlayerId: 200, protectedPlayerId: 100 };
+    const blockedUnwanted = validateTradeStep(p1, 'UNWANTED', 100, undefined, fullDraft, [p1, p2]);
+    expect(blockedUnwanted.ok).toBe(false);
+    if (!blockedUnwanted.ok) expect(blockedUnwanted.code).toBe('PLAYER_LOCKED');
+
+    expect(validateTradeStep(p1, 'UNWANTED', 122, undefined, fullDraft, [p1, p2]).ok).toBe(true);
   });
 });

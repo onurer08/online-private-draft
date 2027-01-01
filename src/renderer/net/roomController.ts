@@ -26,15 +26,18 @@ import {
   buildRevealedTargets,
   createBlindTradeState,
   resolveBlindTradeRound,
+  validateTradeStep,
   validateTradeSubmission,
 } from '../../shared/tradeEngine';
 import type { P2PMessage } from '../../shared/schemas';
 import type {
   AppSettings,
   CatalogPayload,
+  ClubEntry,
   DraftOffer,
   ExportTeamInput,
   HistoryEntry,
+  HistoryPlayerSnapshot,
   OpdError,
   OpdErrorCode,
   P2PConnectionStage,
@@ -44,6 +47,8 @@ import type {
   RoomSettings,
   RoomState,
   SyncStatus,
+  TradeSelectionStep,
+  TradeStepDraft,
   TradeSubmission,
   TurnConfig,
 } from '../../shared/types';
@@ -100,6 +105,7 @@ export class RoomController {
   private state: RoomState | null = null;
   private catalog: CatalogPayload | null = null;
   private playerMap = new Map<number, PlayerCatalogEntry>();
+  private clubMap = new Map<number, ClubEntry>();
   private pool: DraftPoolManager | null = null;
   private appSettings: AppSettings | null = null;
   private isHost = false;
@@ -110,10 +116,13 @@ export class RoomController {
     permanentPickedIds: number[];
     reservedByParticipant: Record<string, number[]>;
     pendingTradeSubmissions?: Record<string, TradeSubmission>;
+    pendingTradeDrafts?: Record<string, TradeStepDraft>;
     fromPeerId: string;
   } | null = null;
   private pendingTradeSubmissions = new Map<string, TradeSubmission>();
+  private pendingTradeDrafts = new Map<string, TradeStepDraft>();
   private lastExportedBytes: Uint8Array | null = null;
+  private lastTransferBroadcastPct = new Map<string, number>();
   private pendingHostHandoverTargetId: string | null = null;
   private activeHandoverId: string | null = null;
   private activeActorIdOverride: string | null = null; // For Local Hotseat switcher
@@ -129,6 +138,7 @@ export class RoomController {
   public setCatalog(catalog: CatalogPayload): void {
     this.catalog = catalog;
     this.playerMap = new Map(catalog.players.map((p) => [p.playerId, p]));
+    this.clubMap = new Map(catalog.clubs.map((c) => [c.teamId, c]));
     if (this.state && this.isHost && !this.pool) {
       this.pool = new DraftPoolManager(catalog.players, catalog.managers, this.state.seed);
       this.hydratePoolFromState(this.state);
@@ -288,8 +298,18 @@ export class RoomController {
     const participants = saved.participants.map((p) =>
       p.id === saved.hostParticipantId ? { ...p, peerId: selfPeerId, connected: true } : { ...p, connected: false },
     );
+    const recoveredTrade =
+      saved.phase === 'PES_TRADE' && saved.trade && saved.trade.subPhase === 'SELECTING'
+        ? createBlindTradeState(
+            saved.trade.totalRounds,
+            saved.trade.lockCount,
+            saved.trade.currentRound,
+            saved.trade.completedTrades,
+          )
+        : saved.trade;
     const next: RoomState = {
       ...saved,
+      trade: recoveredTrade,
       participants,
       updatedAt: Date.now(),
     };
@@ -317,7 +337,20 @@ export class RoomController {
       this.emitError('NO_BASE_SQUADS_FOUND', 'Load FC 27 catalog first.');
       return;
     }
-    void this.leaveRoom();
+    if (this.p2p) {
+      const oldP2p = this.p2p;
+      this.p2p = null;
+      void oldP2p.leave();
+    }
+    this.pendingTradeSubmissions.clear();
+    this.pendingTradeDrafts.clear();
+    this.lastTransferBroadcastPct.clear();
+    this.lastExportedBytes = null;
+    this.hostPeerId = null;
+    this.pendingHandover = null;
+    this.activeHandoverId = null;
+    this.pendingHostHandoverTargetId = null;
+    this.callbacks.onStageChange('IDLE');
     this.isHost = true;
     const seed = randomSeed();
     this.pool = new DraftPoolManager(this.catalog.players, this.catalog.managers, seed);
@@ -600,6 +633,7 @@ export class RoomController {
         permanentPickedIds: msg.permanentPickedIds,
         reservedByParticipant: msg.reservedByParticipant,
         pendingTradeSubmissions: msg.pendingTradeSubmissions,
+        pendingTradeDrafts: msg.pendingTradeDrafts,
         fromPeerId: peerId,
       };
       const oldHost = msg.state.participants.find((p) => p.id === msg.state.hostParticipantId);
@@ -787,6 +821,9 @@ export class RoomController {
       case 'SUBMIT_BLIND_TRADE':
         this.applySubmitBlindTrade(sender.id, msg.submission, reject);
         break;
+      case 'SUBMIT_TRADE_STEP':
+        this.applySubmitTradeStep(sender.id, msg.step, msg.playerId, msg.targetParticipantId, reject);
+        break;
       case 'ADVANCE_TRADE_REVEAL':
         if (!sender.isHost) {
           reject('INVALID_STATE', 'Only host can advance trade reveal.');
@@ -798,6 +835,9 @@ export class RoomController {
         const participants = this.state.participants.map((p) =>
           p.id === sender.id ? { ...p, syncStatus: msg.status, syncProgress: msg.progress } : p,
         );
+        if (participants.every((p) => p.syncStatus === 'SYNCED' || p.syncStatus === 'SKIPPED_REMOTE')) {
+          this.lastExportedBytes = null;
+        }
         this.commitHostState({ ...this.state, participants });
         break;
       }
@@ -1128,6 +1168,7 @@ export class RoomController {
       void this.runHostExport();
     } else {
       this.pendingTradeSubmissions.clear();
+      this.pendingTradeDrafts.clear();
       this.commitHostState({
         ...this.state,
         phase: 'PES_TRADE',
@@ -1139,6 +1180,154 @@ export class RoomController {
         liveFeed: [],
       });
     }
+  }
+
+  public submitTradeStep(
+    step: TradeSelectionStep,
+    playerId: number,
+    targetParticipantId?: string,
+    actorId?: string,
+  ): void {
+    const id = actorId ?? this.getSelfParticipantId();
+    if (!this.state) return;
+    if (this.isHost) {
+      this.applySubmitTradeStep(id, step, playerId, targetParticipantId, (c, m) => this.emitError(c, m));
+    } else {
+      void this.p2p?.sendMessage(
+        {
+          type: 'SUBMIT_TRADE_STEP',
+          step,
+          playerId,
+          ...(targetParticipantId ? { targetParticipantId } : {}),
+        },
+        this.hostPeerId ?? undefined,
+      );
+    }
+  }
+
+  private applySubmitTradeStep(
+    participantId: string,
+    step: TradeSelectionStep,
+    playerId: number,
+    targetParticipantId: string | undefined,
+    reject: (c: OpdErrorCode, m: string) => void,
+  ): void {
+    if (!this.state?.trade || this.state.trade.subPhase !== 'SELECTING') {
+      reject('INVALID_STATE', 'Trade selection is not open right now.');
+      return;
+    }
+    const trade = this.state.trade;
+    if (step !== trade.selectionStep) {
+      reject('STALE_VERSION', 'Waiting for all players to complete the current trade step.');
+      return;
+    }
+    const actor = this.state.participants.find((p) => p.id === participantId);
+    if (!actor) return;
+
+    const existingDraft = this.pendingTradeDrafts.get(participantId);
+    const check = validateTradeStep(
+      actor,
+      step,
+      playerId,
+      targetParticipantId,
+      existingDraft,
+      this.state.participants,
+    );
+    if (!check.ok) {
+      reject(check.code, check.message);
+      return;
+    }
+
+    const nextDraft: TradeStepDraft =
+      step === 'TARGET'
+        ? { ...existingDraft, targetParticipantId, targetPlayerId: playerId }
+        : step === 'PROTECT'
+          ? { ...existingDraft, protectedPlayerId: playerId }
+          : { ...existingDraft, unwantedPlayerId: playerId };
+    this.pendingTradeDrafts.set(participantId, nextDraft);
+
+    const stepSubmitted = trade.stepSubmittedParticipantIds.includes(participantId)
+      ? [...trade.stepSubmittedParticipantIds]
+      : [...trade.stepSubmittedParticipantIds, participantId];
+    const submittedIds =
+      step === 'UNWANTED'
+        ? trade.submittedParticipantIds.includes(participantId)
+          ? [...trade.submittedParticipantIds]
+          : [...trade.submittedParticipantIds, participantId]
+        : [...trade.submittedParticipantIds];
+
+    this.advanceTradeStepIfReady(stepSubmitted, submittedIds);
+  }
+
+  private advanceTradeStepIfReady(stepSubmitted: string[], submittedIds: string[]): void {
+    if (!this.state?.trade || this.state.trade.subPhase !== 'SELECTING') return;
+    const trade = this.state.trade;
+    const allStepDone = this.state.participants.every((p) => stepSubmitted.includes(p.id));
+
+    if (!allStepDone) {
+      this.commitHostState({
+        ...this.state,
+        trade: {
+          ...trade,
+          stepSubmittedParticipantIds: stepSubmitted,
+          submittedParticipantIds: submittedIds,
+        },
+      });
+      return;
+    }
+
+    if (trade.selectionStep === 'TARGET') {
+      this.commitHostState({
+        ...this.state,
+        trade: {
+          ...trade,
+          selectionStep: 'PROTECT',
+          stepSubmittedParticipantIds: [],
+          submittedParticipantIds: submittedIds,
+        },
+      });
+      return;
+    }
+
+    if (trade.selectionStep === 'PROTECT') {
+      this.commitHostState({
+        ...this.state,
+        trade: {
+          ...trade,
+          selectionStep: 'UNWANTED',
+          stepSubmittedParticipantIds: [],
+          submittedParticipantIds: submittedIds,
+        },
+      });
+      return;
+    }
+
+    // All participants finished Step 3 (UNWANTED) -> materialize full submissions & enter REVEAL_TARGETS
+    this.pendingTradeSubmissions.clear();
+    for (const p of this.state.participants) {
+      const d = this.pendingTradeDrafts.get(p.id);
+      if (d?.targetParticipantId && d.targetPlayerId && d.protectedPlayerId && d.unwantedPlayerId) {
+        this.pendingTradeSubmissions.set(p.id, {
+          protectedPlayerIds: [d.protectedPlayerId],
+          targetParticipantId: d.targetParticipantId,
+          targetPlayerId: d.targetPlayerId,
+          unwantedPlayerId: d.unwantedPlayerId,
+        });
+      }
+    }
+    this.pendingTradeDrafts.clear();
+
+    this.commitHostState({
+      ...this.state,
+      trade: {
+        ...trade,
+        subPhase: 'REVEAL_TARGETS',
+        stepSubmittedParticipantIds: stepSubmitted,
+        submittedParticipantIds: this.state.participants.map((p) => p.id),
+        revealedTargets: buildRevealedTargets(this.pendingTradeSubmissions),
+        revealedResults: [],
+      },
+    });
   }
 
   public submitBlindTrade(submission: TradeSubmission, actorId?: string): void {
@@ -1244,6 +1433,7 @@ export class RoomController {
 
     if (trade.subPhase === 'REVEAL_RESULTS') {
       this.pendingTradeSubmissions.clear();
+      this.pendingTradeDrafts.clear();
       if (trade.currentRound < trade.totalRounds) {
         this.commitHostState({
           ...this.state,
@@ -1351,13 +1541,22 @@ export class RoomController {
     sha256: string,
   ): Promise<void> {
     if (!this.p2p || !this.state) return;
+    this.lastTransferBroadcastPct.set(participantId, -1);
     const ok = await this.p2p.sendSquadBytesWithRetry(bytes, peerId, fileName, sha256, (pct) => {
       if (!this.state) return;
       const participants = this.state.participants.map((p) =>
         p.id === participantId ? { ...p, syncStatus: 'TRANSFERRING' as SyncStatus, syncProgress: pct } : p,
       );
-      this.commitHostState({ ...this.state, participants }, false);
+      const prev = this.lastTransferBroadcastPct.get(participantId) ?? -1;
+      if (pct >= 100 || prev < 0 || pct - prev >= 10) {
+        this.lastTransferBroadcastPct.set(participantId, pct);
+        this.commitHostState({ ...this.state, participants }, false);
+      } else {
+        this.state = { ...this.state, participants };
+        this.callbacks.onStateChange(this.state);
+      }
     });
+    this.lastTransferBroadcastPct.delete(participantId);
     if (!ok && this.state) {
       const participants = this.state.participants.map((p) =>
         p.id === participantId ? { ...p, syncStatus: 'FAILED' as SyncStatus, syncProgress: 0 } : p,
@@ -1416,6 +1615,7 @@ export class RoomController {
 
   public startTournament(): void {
     if (!this.isHost || !this.state) return;
+    this.lastExportedBytes = null;
     if (this.state.playMode === 'LOCAL_SOLO' || this.state.participants.length < 2) {
       this.commitHostState({ ...this.state, phase: 'FINISHED' });
       return;
@@ -1461,16 +1661,35 @@ export class RoomController {
         gameMode: next.settings.gameMode,
         roomCode: next.roomCode,
         squadFileName: next.exportedFileName,
-        participants: next.participants.map((p) => ({
-          id: p.id,
-          name: p.name,
-          clubId: p.clubId ?? 0,
-          clubName: this.catalog!.clubs.find((c) => c.teamId === p.clubId)?.name ?? 'Club',
-          formationName: getFormationById(p.roster.formationId)?.label ?? '-',
-          managerName: null,
-          avgOverall: computeTeamAverageOverall(p.roster, this.playerMap, false),
-          playerIds: p.roster.slots.map((s) => s.playerId).filter((x): x is number => x !== null),
-        })),
+        participants: next.participants.map((p) => {
+          const players: HistoryPlayerSnapshot[] = [];
+          for (const slot of p.roster.slots) {
+            if (slot.playerId === null) continue;
+            const entry = this.playerMap.get(slot.playerId);
+            if (!entry) continue;
+            players.push({
+              playerId: entry.playerId,
+              name: entry.name,
+              shortName: entry.shortName,
+              overall: entry.overall,
+              primaryPos: entry.primaryPos,
+              portraitUrl: entry.portraitUrl,
+              slotKind: slot.kind,
+            });
+          }
+          return {
+            id: p.id,
+            name: p.name,
+            clubId: p.clubId ?? 0,
+            clubName: (p.clubId !== null ? this.clubMap.get(p.clubId)?.name : undefined) ?? 'Club',
+            formationName: getFormationById(p.roster.formationId)?.label ?? '-',
+            managerName: null,
+            avgOverall: computeTeamAverageOverall(p.roster, this.playerMap, false),
+            captainPlayerId: p.roster.captainPlayerId,
+            playerIds: p.roster.slots.map((s) => s.playerId).filter((x): x is number => x !== null),
+            players,
+          };
+        }),
         tournament: res.state,
       };
       this.callbacks.onHistoryRecord(entry);
@@ -1498,6 +1717,8 @@ export class RoomController {
     this.pendingHostHandoverTargetId = targetParticipantId;
     const pendingObj: Record<string, TradeSubmission> = {};
     for (const [k, v] of this.pendingTradeSubmissions.entries()) pendingObj[k] = v;
+    const pendingDraftsObj: Record<string, TradeStepDraft> = {};
+    for (const [k, v] of this.pendingTradeDrafts.entries()) pendingDraftsObj[k] = v;
     void this.p2p.sendMessage(
       {
         type: 'HOST_HANDOVER_SNAPSHOT',
@@ -1509,6 +1730,10 @@ export class RoomController {
           P2PMessage,
           { type: 'HOST_HANDOVER_SNAPSHOT' }
         >['pendingTradeSubmissions'],
+        pendingTradeDrafts: pendingDraftsObj as unknown as Extract<
+          P2PMessage,
+          { type: 'HOST_HANDOVER_SNAPSHOT' }
+        >['pendingTradeDrafts'],
       },
       target.peerId,
     );
@@ -1525,6 +1750,12 @@ export class RoomController {
       if (req.pendingTradeSubmissions) {
         for (const [k, v] of Object.entries(req.pendingTradeSubmissions)) {
           this.pendingTradeSubmissions.set(k, v);
+        }
+      }
+      this.pendingTradeDrafts.clear();
+      if (req.pendingTradeDrafts) {
+        for (const [k, v] of Object.entries(req.pendingTradeDrafts)) {
+          this.pendingTradeDrafts.set(k, v);
         }
       }
       this.state = req.state;
@@ -1545,7 +1776,26 @@ export class RoomController {
       .map((s) => s.playerId)
       .filter((id): id is number => id !== null);
     this.pool?.releaseParticipant(target.id, pickedIds, target.roster.managerId);
+    this.pendingTradeSubmissions.delete(participantId);
+    this.pendingTradeDrafts.delete(participantId);
     const participants = this.state.participants.filter((p) => p.id !== participantId);
+    if (this.state.phase === 'PES_TRADE' && this.state.trade?.subPhase === 'SELECTING') {
+      const nextStepSub = this.state.trade.stepSubmittedParticipantIds.filter((id) => id !== participantId);
+      const nextSub = this.state.trade.submittedParticipantIds.filter((id) => id !== participantId);
+      this.state = {
+        ...this.state,
+        participants,
+        trade: {
+          ...this.state.trade,
+          stepSubmittedParticipantIds: nextStepSub,
+          submittedParticipantIds: nextSub,
+        },
+      };
+      if (participants.length >= 2) {
+        this.advanceTradeStepIfReady(nextStepSub, nextSub);
+        return;
+      }
+    }
     this.commitHostState({ ...this.state, participants });
   }
 
@@ -1585,6 +1835,10 @@ export class RoomController {
   public startNewDraftSameLobby(): void {
     if (!this.isHost || !this.state || !this.catalog) return;
     const newSeed = randomSeed();
+    this.pendingTradeSubmissions.clear();
+    this.pendingTradeDrafts.clear();
+    this.lastTransferBroadcastPct.clear();
+    this.lastExportedBytes = null;
     this.pool = new DraftPoolManager(this.catalog.players, this.catalog.managers, newSeed);
     const participants = this.state.participants.map((p) => ({
       ...p,
@@ -1617,6 +1871,8 @@ export class RoomController {
     this.state = null;
     this.pool = null;
     this.pendingTradeSubmissions.clear();
+    this.pendingTradeDrafts.clear();
+    this.lastTransferBroadcastPct.clear();
     this.isHost = false;
     this.hostPeerId = null;
     this.pendingHandover = null;

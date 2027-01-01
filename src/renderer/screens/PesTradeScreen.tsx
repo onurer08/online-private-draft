@@ -1,10 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
-import { ArrowLeft, ArrowLeftRight, Check, Lock, Shield, ShieldCheck, Zap } from 'lucide-react';
+import { ArrowLeftRight, Check, Lock, Shield, ShieldCheck, Zap } from 'lucide-react';
 import { POSITION_LABELS, positionGroupOf } from '../../shared/constants';
 import { computeTeamAverageOverall } from '../../shared/draftEngine';
-import type { ClubEntry, GamepadButtonStyle, Participant, PlayerCatalogEntry } from '../../shared/types';
+import type {
+  ClubEntry,
+  GamepadButtonStyle,
+  Participant,
+  PlayerCatalogEntry,
+  TradeSelectionStep,
+} from '../../shared/types';
 import { audioEngine } from '../audio/audioEngine';
 import { PlayerPortrait } from '../components/AssetImage';
 import { ClubCrest } from '../components/ClubCrest';
@@ -17,7 +23,7 @@ interface ComboDef {
   readonly xbox: string;
 }
 
-/** 23 deterministic PES 2018-style secret controller combos (1 per squad slot) */
+/** 23 deterministic PES 2018-style controller & keyboard shortcuts (1 per squad slot) */
 const SECRET_COMBOS: readonly ComboDef[] = [
   { id: 'L1+UP', key: '1', ps: 'L1+↑', xbox: 'LB+↑' },
   { id: 'L1+RIGHT', key: '2', ps: 'L1+→', xbox: 'LB+→' },
@@ -43,8 +49,6 @@ const SECRET_COMBOS: readonly ComboDef[] = [
   { id: 'R1+CIRCLE', key: 'h', ps: 'R1+◯', xbox: 'RB+B' },
   { id: 'R1+CROSS', key: 'j', ps: 'R1+✕', xbox: 'RB+A' },
 ];
-
-type WizardStep = 'TARGET' | 'PROTECT' | 'UNWANTED';
 
 function posColorClass(primaryPos: number): string {
   const grp = positionGroupOf(primaryPos);
@@ -77,14 +81,19 @@ export function PesTradeScreen() {
   const isHotseat = roomState?.playMode === 'LOCAL_HOTSEAT';
   const gpStyle: GamepadButtonStyle = settings?.gamepadStyle ?? 'PS';
 
+  const step: TradeSelectionStep = trade?.selectionStep ?? 'TARGET';
+  const stepSubmittedIds = useMemo(
+    () => trade?.stepSubmittedParticipantIds ?? [],
+    [trade?.stepSubmittedParticipantIds],
+  );
+
+  // In Hotseat, automatically rotate across seats for the CURRENT synchronized step!
   const activeSeatId = useMemo(() => {
     if (!roomState || !trade) return '';
     if (!isHotseat) return ctrl.getSelfParticipantId();
-    const pending = roomState.participants.find(
-      (p) => !trade.submittedParticipantIds.includes(p.id),
-    );
+    const pending = roomState.participants.find((p) => !stepSubmittedIds.includes(p.id));
     return pending?.id ?? roomState.participants[0]?.id ?? '';
-  }, [roomState, trade, isHotseat, ctrl]);
+  }, [roomState, trade, isHotseat, stepSubmittedIds, ctrl]);
 
   const me = roomState?.participants.find((p) => p.id === activeSeatId) ?? roomState?.participants[0];
   const opponents = useMemo(
@@ -92,26 +101,26 @@ export function PesTradeScreen() {
     [roomState?.participants, me?.id],
   );
 
-  // Authentic PES 2018 order: 1. TARGET (opponent left) -> 2. PROTECT (own left) -> 3. UNWANTED (own left)
-  const [step, setStep] = useState<WizardStep>('TARGET');
   const [selectedOpponentId, setSelectedOpponentId] = useState<string>('');
-  const [targetPlayerId, setTargetPlayerId] = useState<number | null>(null);
-  const [protectedId, setProtectedId] = useState<number | null>(null);
-  const [unwantedId, setUnwantedId] = useState<number | null>(null);
-  const [usedSecretComboInProtect, setUsedSecretComboInProtect] = useState(false);
+  const [selectedPlayerId, setSelectedPlayerId] = useState<number | null>(null);
+  // Track protected player locally per seat so Step 3 shows padlock when chosen via checkbox, hidden when chosen via blind combo
+  const [localProtectedBySeat, setLocalProtectedBySeat] = useState<
+    Record<string, { playerId: number; hidden: boolean }>
+  >({});
   const [inspectedPlayerId, setInspectedPlayerId] = useState<number | null>(null);
   const [blindFlash, setBlindFlash] = useState(false);
 
-  // Reset wizard whenever round changes or Hotseat seat switches
+  // Clear per-round local protected cache when round changes
   useEffect(() => {
-    setStep('TARGET');
-    setTargetPlayerId(null);
-    setProtectedId(null);
-    setUnwantedId(null);
-    setUsedSecretComboInProtect(false);
+    setLocalProtectedBySeat({});
+  }, [trade?.currentRound]);
+
+  // Reset per-step selection whenever synchronized step, round, or active hotseat seat changes
+  useEffect(() => {
+    setSelectedPlayerId(null);
     setSelectedOpponentId(opponents[0]?.id ?? '');
     setInspectedPlayerId(null);
-  }, [trade?.currentRound, activeSeatId]);
+  }, [trade?.currentRound, step, activeSeatId]);
 
   useEffect(() => {
     if (trade?.subPhase !== 'SELECTING') {
@@ -127,10 +136,7 @@ export function PesTradeScreen() {
     }
   }, [trade?.subPhase]);
 
-  const mySquad = useMemo(
-    () => (me ? getOrderedSquad(me, playerMap) : []),
-    [me, playerMap],
-  );
+  const mySquad = useMemo(() => (me ? getOrderedSquad(me, playerMap) : []), [me, playerMap]);
 
   const activeOpponent =
     opponents.find((o) => o.id === selectedOpponentId) ?? opponents[0] ?? null;
@@ -148,7 +154,13 @@ export function PesTradeScreen() {
     return set;
   }, [trade?.completedTrades]);
 
-  const hasSubmitted = Boolean(me && trade?.submittedParticipantIds.includes(me.id));
+  const pMap = useMemo(
+    () => new Map((roomState?.participants ?? []).map((p) => [p.id, p])),
+    [roomState?.participants],
+  );
+
+  const hasSubmittedStep = Boolean(me && stepSubmittedIds.includes(me.id));
+  const myProtectedInfo = me ? localProtectedBySeat[me.id] : undefined;
 
   const triggerBlindFlash = (): void => {
     setBlindFlash(true);
@@ -156,42 +168,33 @@ export function PesTradeScreen() {
     setTimeout(() => setBlindFlash(false), 600);
   };
 
-  // Secret couch combo input (Local Hotseat): advances blindly without exposing cursor!
+  // Universal shortcut input (works in BOTH Online rooms AND Local Hotseat!)
   useEffect(() => {
-    if (!isHotseat || !trade || trade.subPhase !== 'SELECTING' || !me || hasSubmitted) return;
+    if (!trade || trade.subPhase !== 'SELECTING' || !me || hasSubmittedStep) return;
 
     const handleIndexPick = (idx: number): void => {
       if (step === 'TARGET') {
         const player = oppSquad[idx];
         if (!player || !activeOpponent) return;
-        setTargetPlayerId(player.playerId);
         triggerBlindFlash();
-        setStep('PROTECT');
+        ctrl.submitTradeStep('TARGET', player.playerId, activeOpponent.id, me.id);
       } else if (step === 'PROTECT') {
         const player = mySquad[idx];
         if (!player) return;
-        setProtectedId(player.playerId);
-        setUsedSecretComboInProtect(true);
+        setLocalProtectedBySeat((prev) => ({
+          ...prev,
+          [me.id]: { playerId: player.playerId, hidden: isHotseat },
+        }));
         triggerBlindFlash();
-        setStep('UNWANTED');
+        ctrl.submitTradeStep('PROTECT', player.playerId, undefined, me.id);
       } else if (step === 'UNWANTED') {
         const player = mySquad[idx];
-        if (!player || player.playerId === protectedId) {
+        if (!player || player.playerId === myProtectedInfo?.playerId) {
           audioEngine.play('error');
           return;
         }
-        if (!activeOpponent || !targetPlayerId || !protectedId) return;
-        setUnwantedId(player.playerId);
         triggerBlindFlash();
-        ctrl.submitBlindTrade(
-          {
-            protectedPlayerIds: [protectedId],
-            targetParticipantId: activeOpponent.id,
-            targetPlayerId,
-            unwantedPlayerId: player.playerId,
-          },
-          me.id,
-        );
+        ctrl.submitTradeStep('UNWANTED', player.playerId, undefined, me.id);
       }
     };
 
@@ -222,19 +225,17 @@ export function PesTradeScreen() {
     isHotseat,
     trade,
     me,
-    hasSubmitted,
+    hasSubmittedStep,
     step,
     mySquad,
     oppSquad,
-    protectedId,
+    myProtectedInfo?.playerId,
     activeOpponent,
-    targetPlayerId,
     ctrl,
   ]);
 
   if (!roomState || !trade || !me) return null;
 
-  const pMap = new Map(roomState.participants.map((p) => [p.id, p]));
   const homeParticipant = roomState.participants[0] ?? me;
   const awayParticipant =
     activeOpponent && activeOpponent.id !== homeParticipant.id
@@ -244,9 +245,17 @@ export function PesTradeScreen() {
   // During SELECTING, active team is ALWAYS on the LEFT (exact PES 2018 behavior!)
   const isSelecting = trade.subPhase === 'SELECTING';
   const leftParticipant =
-    isSelecting && step === 'TARGET' ? (activeOpponent ?? awayParticipant) : isSelecting ? me : homeParticipant;
+    isSelecting && step === 'TARGET'
+      ? (activeOpponent ?? awayParticipant)
+      : isSelecting
+        ? me
+        : homeParticipant;
   const rightParticipant =
-    isSelecting && step === 'TARGET' ? me : isSelecting ? (activeOpponent ?? awayParticipant) : awayParticipant;
+    isSelecting && step === 'TARGET'
+      ? me
+      : isSelecting
+        ? (activeOpponent ?? awayParticipant)
+        : awayParticipant;
 
   const leftSquad =
     leftParticipant.id === me.id
@@ -268,60 +277,41 @@ export function PesTradeScreen() {
         ? t('trade.selectProtectHeader')
         : t('trade.selectUnwantedHeader');
 
-  const currentCheckedId =
-    step === 'TARGET' ? targetPlayerId : step === 'PROTECT' ? protectedId : unwantedId;
-
   const canConfirmStep =
-    step === 'TARGET'
-      ? targetPlayerId !== null && activeOpponent !== null
-      : step === 'PROTECT'
-        ? protectedId !== null
-        : unwantedId !== null && targetPlayerId !== null && protectedId !== null && activeOpponent !== null;
+    !hasSubmittedStep &&
+    selectedPlayerId !== null &&
+    (step !== 'TARGET' || activeOpponent !== null);
 
   const handleConfirmStep = (): void => {
-    if (!canConfirmStep) return;
+    if (!canConfirmStep || selectedPlayerId === null) return;
     audioEngine.play('lock');
-    if (step === 'TARGET') {
-      setStep('PROTECT');
+    if (step === 'TARGET' && activeOpponent) {
+      ctrl.submitTradeStep('TARGET', selectedPlayerId, activeOpponent.id, me.id);
     } else if (step === 'PROTECT') {
-      setStep('UNWANTED');
-    } else if (activeOpponent && targetPlayerId && protectedId && unwantedId) {
-      ctrl.submitBlindTrade(
-        {
-          protectedPlayerIds: [protectedId],
-          targetParticipantId: activeOpponent.id,
-          targetPlayerId,
-          unwantedPlayerId: unwantedId,
-        },
-        me.id,
-      );
+      setLocalProtectedBySeat((prev) => ({
+        ...prev,
+        [me.id]: { playerId: selectedPlayerId, hidden: false },
+      }));
+      ctrl.submitTradeStep('PROTECT', selectedPlayerId, undefined, me.id);
+    } else if (step === 'UNWANTED') {
+      ctrl.submitTradeStep('UNWANTED', selectedPlayerId, undefined, me.id);
     }
   };
 
   const handleSelectCard = (pid: number): void => {
-    if (!isSelecting || hasSubmitted) return;
-    setInspectedPlayerId(pid);
-    if (step === 'TARGET') {
-      audioEngine.play('tick');
-      setTargetPlayerId((prev) => (prev === pid ? null : pid));
-    } else if (step === 'PROTECT') {
-      audioEngine.play('lock');
-      setUsedSecretComboInProtect(false);
-      setProtectedId((prev) => {
-        const next = prev === pid ? null : pid;
-        if (next === unwantedId) setUnwantedId(null);
-        return next;
-      });
-    } else if (step === 'UNWANTED') {
-      if (pid === protectedId) return;
-      audioEngine.play('tick');
-      setUnwantedId((prev) => (prev === pid ? null : pid));
+    if (!isSelecting || hasSubmittedStep) return;
+    if (step === 'UNWANTED' && pid === myProtectedInfo?.playerId) {
+      audioEngine.play('error');
+      return;
     }
+    setInspectedPlayerId(pid);
+    audioEngine.play(step === 'PROTECT' ? 'lock' : 'tick');
+    setSelectedPlayerId((prev) => (prev === pid ? null : pid));
   };
 
   const inspectedPlayer =
     (inspectedPlayerId !== null ? playerMap.get(inspectedPlayerId) : undefined) ??
-    (currentCheckedId !== null && !isHotseat ? playerMap.get(currentCheckedId) : undefined) ??
+    (selectedPlayerId !== null ? playerMap.get(selectedPlayerId) : undefined) ??
     leftSquad[0] ??
     null;
 
@@ -344,6 +334,16 @@ export function PesTradeScreen() {
           ['PHY', inspectedPlayer.stats.phy],
         ] as const)
     : [];
+
+  const stepOrder: readonly TradeSelectionStep[] = ['TARGET', 'PROTECT', 'UNWANTED'];
+  const currentStepIdx = stepOrder.indexOf(step);
+
+  const waitingStepLabel =
+    step === 'TARGET'
+      ? t('trade.step1Short')
+      : step === 'PROTECT'
+        ? t('trade.step2Short')
+        : t('trade.step3Short');
 
   return (
     <div className="relative flex h-full w-full flex-col gap-2 px-4 py-2.5 lg:px-6">
@@ -369,7 +369,7 @@ export function PesTradeScreen() {
         </div>
       )}
 
-      {/* Compact Top Broadcast Header + 3-Step Indicator */}
+      {/* Compact Top Broadcast Header + Synchronized 3-Step Indicator */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 rounded-[3px] border border-white/10 bg-[#101419] px-3.5 py-2">
         <div className="flex items-center gap-2.5">
           <ArrowLeftRight className="h-4.5 w-4.5 text-[#B8FF2C]" />
@@ -387,13 +387,15 @@ export function PesTradeScreen() {
               ['TARGET', t('trade.step1Short')],
               ['PROTECT', t('trade.step2Short')],
               ['UNWANTED', t('trade.step3Short')],
-            ] as const).map(([s, label]) => (
+            ] as const).map(([s, label], idx) => (
               <span
                 key={s}
                 className={`rounded-[2px] border px-2.5 py-0.5 font-display text-[11px] font-extrabold uppercase tracking-wider ${
                   step === s
                     ? 'border-[#B8FF2C] bg-[#B8FF2C] text-[#080A0D]'
-                    : 'border-white/12 bg-[#080A0D] text-[#98A2B3]'
+                    : idx < currentStepIdx
+                      ? 'border-[#B8FF2C]/40 bg-[#16210B] text-[#B8FF2C]'
+                      : 'border-white/12 bg-[#080A0D] text-[#98A2B3]'
                 }`}
               >
                 {label}
@@ -403,7 +405,7 @@ export function PesTradeScreen() {
         )}
 
         <div className="flex items-center gap-2">
-          {isSelecting && step === 'TARGET' && opponents.length > 1 && (
+          {isSelecting && step === 'TARGET' && opponents.length > 1 && !hasSubmittedStep && (
             <div className="flex items-center gap-1">
               {opponents.map((opp) => (
                 <button
@@ -411,7 +413,7 @@ export function PesTradeScreen() {
                   type="button"
                   onClick={() => {
                     setSelectedOpponentId(opp.id);
-                    setTargetPlayerId(null);
+                    setSelectedPlayerId(null);
                   }}
                   className={`flex items-center gap-1 rounded-[2px] border px-2 py-0.5 text-[11px] font-bold ${
                     activeOpponent?.id === opp.id
@@ -426,12 +428,12 @@ export function PesTradeScreen() {
             </div>
           )}
           <span className="rounded-[2px] border border-white/15 bg-[#080A0D] px-2.5 py-0.5 font-display text-xs font-bold uppercase text-[#B8FF2C] tabular-nums">
-            {me.name} · {trade.submittedParticipantIds.length}/{roomState.participants.length}
+            {me.name} · {stepSubmittedIds.length}/{roomState.participants.length}
           </span>
         </div>
       </div>
 
-      {/* Blind combo confirmation flash (positioned away from top step tabs!) */}
+      {/* Shortcut selection flash */}
       {blindFlash && (
         <div className="pointer-events-none fixed right-5 bottom-12 z-50">
           <div className="flex items-center gap-2 rounded-[3px] border border-[#B8FF2C] bg-[#141E09] px-4 py-1.5 font-display text-sm font-extrabold uppercase tracking-wider text-[#B8FF2C] shadow-xl">
@@ -447,36 +449,26 @@ export function PesTradeScreen() {
           participant={leftParticipant}
           club={leftParticipant.clubId ? clubMap.get(leftParticipant.clubId) : undefined}
           squad={leftSquad}
-          playerMap={playerMap}
           avgOverall={computeTeamAverageOverall(leftParticipant.roster, playerMap, false)}
           subHeader={isSelecting ? activeHeaderText : t('trade.sideHome')}
-          active={isSelecting && !hasSubmitted}
-          dimmed={!isSelecting || hasSubmitted}
-          showCheckboxes={isSelecting && !hasSubmitted}
+          active={isSelecting && !hasSubmittedStep}
+          dimmed={!isSelecting || hasSubmittedStep}
+          showCheckboxes={isSelecting && !hasSubmittedStep}
           hideCheckedVisual={false}
-          checkedId={currentCheckedId}
-          disabledProtectedId={step === 'UNWANTED' && !usedSecretComboInProtect ? protectedId : null}
+          checkedId={selectedPlayerId}
+          disabledProtectedId={
+            step === 'UNWANTED' && myProtectedInfo && !myProtectedInfo.hidden
+              ? myProtectedInfo.playerId
+              : null
+          }
           acquiredIds={acquiredIds}
-          showCombos={isHotseat && isSelecting && !hasSubmitted}
+          showCombos={isSelecting && !hasSubmittedStep}
           gpStyle={gpStyle}
           onHoverPlayer={(pid) => setInspectedPlayerId(pid)}
           onClickPlayer={handleSelectCard}
           footerBar={
-            isSelecting && !hasSubmitted ? (
+            isSelecting && !hasSubmittedStep ? (
               <div className="mt-1.5 flex shrink-0 items-center gap-1.5">
-                {step !== 'TARGET' && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      audioEngine.play('back');
-                      setStep((prev) => (prev === 'UNWANTED' ? 'PROTECT' : 'TARGET'));
-                    }}
-                    className="flex h-8 shrink-0 items-center gap-1 rounded-[3px] border border-white/15 bg-[#171D24] px-3 font-display text-xs font-bold uppercase text-[#C6D0DC] hover:border-white/40"
-                  >
-                    <ArrowLeft className="h-3.5 w-3.5" />
-                    {t('trade.backStep')}
-                  </button>
-                )}
                 <button
                   type="button"
                   disabled={!canConfirmStep}
@@ -498,7 +490,6 @@ export function PesTradeScreen() {
           participant={rightParticipant}
           club={rightParticipant.clubId ? clubMap.get(rightParticipant.clubId) : undefined}
           squad={rightSquad}
-          playerMap={playerMap}
           avgOverall={computeTeamAverageOverall(rightParticipant.roster, playerMap, false)}
           subHeader={
             !isSelecting
@@ -520,7 +511,7 @@ export function PesTradeScreen() {
         />
       </div>
 
-      {/* Bottom Compact Player Details Strip (PES △ Details equivalent) */}
+      {/* Bottom Compact Player Details Strip */}
       {isSelecting && inspectedPlayer && (
         <div className="flex h-[38px] shrink-0 items-center justify-between gap-4 rounded-[3px] border border-white/10 bg-[#101419] px-4">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -534,11 +525,9 @@ export function PesTradeScreen() {
             <span className="font-display text-sm font-extrabold text-[#F4D980] tabular-nums">
               {inspectedPlayer.overall}
             </span>
-            {isHotseat && (
-              <span className="hidden text-[10px] text-[#98A2B3] xl:inline">
-                {t('trade.secretComboHint')}
-              </span>
-            )}
+            <span className="hidden text-[10px] text-[#98A2B3] xl:inline">
+              {t('trade.secretComboHint')}
+            </span>
           </div>
           <div className="flex shrink-0 items-center gap-3 tabular-nums">
             {detailStats.map(([lbl, val]) => (
@@ -553,17 +542,21 @@ export function PesTradeScreen() {
         </div>
       )}
 
-      {/* Online waiting overlay after submitting secret choices */}
-      {isSelecting && hasSubmitted && !isHotseat && (
+      {/* Synchronized step waiting overlay for Online mode */}
+      {isSelecting && hasSubmittedStep && !isHotseat && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#080A0D]/72 backdrop-blur-[2px]">
           <div className="rounded-[4px] border border-[#B8FF2C]/50 bg-[#101419] px-10 py-7 text-center shadow-2xl">
             <ShieldCheck className="mx-auto mb-3 h-11 w-11 text-[#B8FF2C]" />
+            <div className="mb-1 inline-block rounded-[2px] bg-[#18240D] px-2.5 py-0.5 font-display text-xs font-extrabold uppercase tracking-wider text-[#B8FF2C]">
+              {waitingStepLabel}
+            </div>
             <h2 className="font-display text-3xl font-extrabold uppercase text-white">
-              {t('trade.secretSubmitted')}
+              {t('trade.stepLockedTitle')}
             </h2>
             <p className="mt-2 text-sm text-[#98A2B3]">
-              {t('trade.waitingOthers', {
-                done: trade.submittedParticipantIds.length,
+              {t('trade.waitingStepOthers', {
+                step: waitingStepLabel,
+                done: stepSubmittedIds.length,
                 total: roomState.participants.length,
               })}
             </p>
@@ -583,7 +576,6 @@ export function PesTradeScreen() {
             transition={{ duration: 0.22 }}
             className="w-full max-w-[680px] overflow-hidden rounded-[4px] border border-white/20 bg-[#101419] shadow-[0_24px_60px_rgba(0,0,0,0.85)]"
           >
-            {/* Stadium Floodlight Spotlight Banner */}
             <div
               className="relative flex flex-wrap items-end justify-center gap-6 px-6 pt-5 pb-4"
               style={{
@@ -785,7 +777,6 @@ interface SquadBoardPanelProps {
   participant: Participant;
   club?: ClubEntry;
   squad: readonly PlayerCatalogEntry[];
-  playerMap: ReadonlyMap<number, PlayerCatalogEntry>;
   avgOverall: number;
   subHeader: string;
   active: boolean;
@@ -802,7 +793,7 @@ interface SquadBoardPanelProps {
   footerBar?: React.ReactNode;
 }
 
-function SquadBoardPanel({
+const SquadBoardPanel = memo(function SquadBoardPanel({
   participant,
   club,
   squad,
@@ -828,9 +819,7 @@ function SquadBoardPanel({
   return (
     <div
       className={`flex min-h-0 flex-col overflow-hidden rounded-[4px] border p-2 ${
-        active
-          ? 'border-[#B8FF2C]/55 bg-[#101419]'
-          : 'border-white/10 bg-[#0B0E12]'
+        active ? 'border-[#B8FF2C]/55 bg-[#101419]' : 'border-white/10 bg-[#0B0E12]'
       } ${dimmed ? 'opacity-65' : 'opacity-100'}`}
     >
       {/* Club Header Banner */}
@@ -964,4 +953,4 @@ function SquadBoardPanel({
       {footerBar}
     </div>
   );
-}
+});

@@ -25,9 +25,19 @@ function isEditableElementFocused(): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (el as HTMLElement).isContentEditable;
 }
 
+function hasConnectedGamepad(): boolean {
+  if (!navigator.getGamepads) return false;
+  const pads = navigator.getGamepads();
+  for (let i = 0; i < pads.length; i++) {
+    const p = pads[i];
+    if (p && p.connected) return true;
+  }
+  return false;
+}
+
 /**
- * Universal Gamepad polling hook with optional shoulder+button combo detection
- * (e.g. `R1+UP`, `L1+TRIANGLE`, `L2+LEFT` for blind Hotseat Takas).
+ * Event-driven zero-idle-CPU Gamepad polling hook with shoulder+button combo detection.
+ * Stops RAF completely when no controller is connected or when the window loses focus.
  */
 export function useGamepad(
   enabled: boolean,
@@ -46,6 +56,7 @@ export function useGamepad(
     if (!enabled || !navigator.getGamepads) return;
 
     let rafId = 0;
+    let polling = false;
     const prevButtons = new Map<string, boolean>();
     const repeatTimers = new Map<GamepadAction, { firstAt: number; lastAt: number }>();
 
@@ -72,14 +83,33 @@ export function useGamepad(
       }
     };
 
+    const stopPolling = (): void => {
+      if (!polling) return;
+      polling = false;
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+      prevButtons.clear();
+      repeatTimers.clear();
+    };
+
     const tick = (now: number): void => {
+      const pads = navigator.getGamepads();
+      let pad: Gamepad | null = null;
+      for (let i = 0; i < pads.length; i++) {
+        const p = pads[i];
+        if (p && p.connected) {
+          pad = p;
+          break;
+        }
+      }
+      if (!pad) {
+        stopPolling();
+        return;
+      }
+
       rafId = requestAnimationFrame(tick);
 
-      const pads = navigator.getGamepads();
-      const pad = pads.find((p): p is Gamepad => p !== null && p.connected);
-      if (!pad) return;
-
-      const btn = (i: number): boolean => Boolean(pad.buttons[i]?.pressed);
+      const btn = (i: number): boolean => Boolean(pad!.buttons[i]?.pressed);
       const axX = pad.axes[0] ?? 0;
       const axY = pad.axes[1] ?? 0;
 
@@ -90,7 +120,7 @@ export function useGamepad(
 
       const activeModifier = l1 ? 'L1' : r1 ? 'R1' : l2 ? 'L2' : r2 ? 'R2' : null;
 
-      // Combo capture mode for blind Hotseat Takas (suppresses normal single-button nav!)
+      // Combo capture mode for Trade shortcuts (suppresses normal single-button nav!)
       if (comboModeRef.current && activeModifier) {
         const secondaryButtons: [string, boolean][] = [
           ['UP', btn(12) || axY < -DEADZONE],
@@ -114,7 +144,6 @@ export function useGamepad(
       }
 
       if (isEditableElementFocused()) {
-        // Still allow BACK (Circle/B) to escape an input field!
         const backPressed = btn(1);
         const wasBack = prevButtons.get('back') ?? false;
         prevButtons.set('back', backPressed);
@@ -148,7 +177,36 @@ export function useGamepad(
       }
     };
 
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    const startPolling = (): void => {
+      if (polling) return;
+      polling = true;
+      rafId = requestAnimationFrame(tick);
+    };
+
+    const onConnected = (): void => startPolling();
+    const onDisconnected = (): void => {
+      if (!hasConnectedGamepad()) stopPolling();
+    };
+
+    window.addEventListener('gamepadconnected', onConnected);
+    window.addEventListener('gamepaddisconnected', onDisconnected);
+
+    if (hasConnectedGamepad()) {
+      startPolling();
+    }
+
+    // Low-cost probe (every 1.2s ONLY while idle with no pad) to catch already-plugged pads on Chromium
+    const idleProbe = window.setInterval(() => {
+      if (!polling && hasConnectedGamepad()) {
+        startPolling();
+      }
+    }, 1200);
+
+    return () => {
+      window.clearInterval(idleProbe);
+      window.removeEventListener('gamepadconnected', onConnected);
+      window.removeEventListener('gamepaddisconnected', onDisconnected);
+      stopPolling();
+    };
   }, [enabled]);
 }

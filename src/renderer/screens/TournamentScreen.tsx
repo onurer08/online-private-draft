@@ -276,7 +276,10 @@ export function TournamentScreen() {
 
       {/* Score Input Modal */}
       {editingMatch && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+        <div
+          data-gp-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+        >
           <div className="chamfer-md w-full max-w-sm border border-white/15 bg-[#101419] p-6">
             <h2 className="font-display text-2xl font-extrabold uppercase">
               {t(`tournament.rounds.${editingMatch.match.round}`)}
@@ -341,6 +344,7 @@ export function TournamentScreen() {
             <div className="mt-6 flex justify-end gap-2">
               <button
                 type="button"
+                data-gp-cancel="true"
                 onClick={() => setEditingMatch(null)}
                 className="border border-white/15 bg-[#171D24] px-4 py-2 font-display text-xs font-bold uppercase"
               >

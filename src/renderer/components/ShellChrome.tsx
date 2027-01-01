@@ -61,9 +61,6 @@ export function TitleBar({ onOpenRename }: { onOpenRename: () => void }) {
           <div className="font-display text-[16px] font-extrabold tracking-wide text-[#F4F6F8]">
             {t('app.name')}
           </div>
-          <div className="text-[9px] font-medium tracking-[0.22em] text-[#98A2B3]">
-            {t('app.subtitle')}
-          </div>
         </div>
       </button>
 

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
+import { FC27_ASSETS } from '../../shared/fc27Schema';
 import type { ClubEntry } from '../../shared/types';
 import { buildAssetProxyUrl } from './AssetImage';
 
@@ -28,13 +29,28 @@ function clubInitials(name: string): string {
     .toUpperCase();
 }
 
-export function ClubCrest({ club, size = 32, className = '' }: ClubCrestProps) {
-  const [failed, setFailed] = useState(false);
-  const proxied = buildAssetProxyUrl(club?.crestUrl);
+export const ClubCrest = memo(function ClubCrest({ club, size = 32, className = '' }: ClubCrestProps) {
+  const [candidateIdx, setCandidateIdx] = useState(0);
+
+  const candidates = useMemo(() => {
+    if (!club) return [] as string[];
+    const urls: string[] = [];
+    const pushUnique = (raw: string | null | undefined) => {
+      if (!raw) return;
+      const proxied = buildAssetProxyUrl(raw);
+      if (proxied && !urls.includes(proxied)) urls.push(proxied);
+    };
+    pushUnique(club.crestUrl);
+    if (club.teamId > 0) {
+      pushUnique(FC27_ASSETS.clubCrestFallbackUrl(club.teamId));
+      pushUnique(FC27_ASSETS.clubCrestSecondaryFallbackUrl(club.teamId));
+    }
+    return urls;
+  }, [club]);
 
   useEffect(() => {
-    setFailed(false);
-  }, [club?.crestUrl]);
+    setCandidateIdx(0);
+  }, [club?.teamId, club?.crestUrl]);
 
   if (!club) {
     return (
@@ -49,17 +65,19 @@ export function ClubCrest({ club, size = 32, className = '' }: ClubCrestProps) {
     );
   }
 
-  if (proxied && !failed) {
+  const activeSrc = candidates[candidateIdx] ?? null;
+
+  if (activeSrc) {
     return (
       <img
-        src={proxied}
+        src={activeSrc}
         alt={club.name}
         width={size}
         height={size}
         loading="lazy"
         decoding="async"
         draggable={false}
-        onError={() => setFailed(true)}
+        onError={() => setCandidateIdx((prev) => prev + 1)}
         style={{ width: size, height: size }}
         className={`object-contain shrink-0 ${className}`}
       />
@@ -102,4 +120,4 @@ export function ClubCrest({ club, size = 32, className = '' }: ClubCrestProps) {
       </text>
     </svg>
   );
-}
+});

@@ -1,6 +1,6 @@
 # Online Private Draft (OPD)
 
-[![Release v1.0.0](https://img.shields.io/badge/release-v1.0.0-B8FF2C?style=for-the-badge&logo=github&logoColor=080A0D)](https://github.com/onurer08/online-private-draft/releases/latest)
+[![Release v1.0.1](https://img.shields.io/badge/release-v1.0.1-B8FF2C?style=for-the-badge&logo=github&logoColor=080A0D)](https://github.com/onurer08/online-private-draft/releases/latest)
 [![Platform](https://img.shields.io/badge/EA%20SPORTS%20FC%2027-PC-171D24?style=for-the-badge)](https://github.com/onurer08/online-private-draft/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-171D24?style=for-the-badge)](LICENSE)
 
@@ -19,10 +19,10 @@ Grab the portable single-file **`OPD.exe`** from the **[Latest Release](https://
 ## What It Does
 
 - **Serverless P2P Online Lobbies:** Create a private room (`OPD-XXXX`) and play with **2–8 friends** over WebRTC — no accounts, no central game server.
-- **1v1 Friendly & Knockout Tournaments:** Play quick 1v1s or full single-elimination brackets (with optional 3rd-place match) and save results to Match History.
+- **1v1 Friendly & Knockout Tournaments:** Play quick 1v1s or full single-elimination brackets (with optional 3rd-place match), view scores right in **Match History**, and click any match to inspect both drafted 23-man squads side by side.
 - **Local / Couch Play:** Run a 1P solo test or 2–8P hotseat draft on one PC (works great with Parsec / Steam Remote Play too).
 - **Async No-Timer Draft:** Draft a full 23-man men's gold squad (75+ Europe & 80+ MLS/Saudi) at your own pace with zero duplicate players across players and live squad spectating.
-- **Optional PES-Style Trade Round:** Secretly steal, protect, and swap players right before the match.
+- **Synchronized PES-Style Trade Round:** Step-by-step synchronized steal, protect, and swap rounds with keyboard and controller combo shortcuts in both Online and Local lobbies.
 - **Safe Non-Destructive Squad Export:** Automatically reads your FC 27 `SquadOnline` (or `Squads`) database read-only, writes `Squads_OPD_01`, and syncs the exact same SHA-256 verified file to everyone in the room.
 - **Full Gamepad & Keyboard/Mouse Support:** Navigate every menu, draft card, and trade pick with a PlayStation or Xbox controller.
 
@@ -44,7 +44,7 @@ Open `OPD.exe`, pick your nickname, and OPD will automatically detect your **EA 
 
 ### 2. Set Match Rules & Pick Your Club
 
-Inside the lobby, the host configures the session (**1v1 Friendly** or **Knockout Tournament**, **Live Squad Spectating**, and optional **Trade Round**). Every player picks the club badge and kits they want to wear in-game, then the host clicks **Start Draft**.
+Inside the lobby, the host configures the session (**1v1 Friendly** or **Knockout Tournament**, **Live Squad Spectating**, and optional **Trade Round**). Every player picks the club badge and kits they want to wear using the FC 27-style league & club selector (or hits **Randomise**), then the host clicks **Start Draft**.
 
 ![OPD Lobby Screen](docs/screenshots/02-lobby.png)
 
@@ -64,13 +64,13 @@ There's **no timer** — everyone drafts at their own pace, no two players can d
 
 ### 4. Trade Round *(Optional)*
 
-If the host turns on **Trade Round** in the lobby, once everyone finishes drafting you'll jump into a quick secret swap inspired by PES's Random Selection Match:
+If the host turns on **Trade Round** in the lobby, once everyone finishes drafting you'll jump into a quick, step-by-step synchronized secret swap inspired by PES's Random Selection Match (everyone finishes each step before advancing to the next):
 
 1. **Target:** Choose one player you want to steal from your opponent's squad.
 2. **Protect (1):** Secretly protect one player in your own squad so your opponent can't steal them.
 3. **Unwanted:** Pick one player from your squad to send over if your opponent tries to steal someone you protected.
 
-Then both sides reveal their picks at the same time — if your target wasn't protected, they're yours; if they were protected, you receive their unwanted player instead.
+You can pick by clicking or using the quick controller / keyboard shortcut combos shown on each card. Then both sides reveal their picks at the same time — if your target wasn't protected, they're yours; if they were protected, you receive their unwanted player instead.
 
 Not sure how the Trade Round works? Watch this quick clip to see it in action: **[PES Random Selection Trade Guide (YouTube)](https://youtu.be/hKM1rjUIs-M?t=114)**
 

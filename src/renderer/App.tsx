@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { GamepadFocusOverlay } from './components/GamepadFocusOverlay';
@@ -10,17 +10,35 @@ import {
   handleSpatialGamepadAction,
   installPointerClearListener,
 } from './hooks/useSpatialGamepad';
-import { CleanSquadsScreen } from './screens/CleanSquadsScreen';
-import { DraftScreen } from './screens/DraftScreen';
-import { HistoryScreen } from './screens/HistoryScreen';
 import { HomeScreen } from './screens/HomeScreen';
-import { LobbyScreen } from './screens/LobbyScreen';
-import { PesTradeScreen } from './screens/PesTradeScreen';
-import { SettingsScreen } from './screens/SettingsScreen';
 import { SplashScreen } from './screens/SplashScreen';
-import { SyncSquadScreen } from './screens/SyncSquadScreen';
-import { TournamentScreen } from './screens/TournamentScreen';
 import { useAppStore, type AppScreen } from './store/useAppStore';
+
+// Lazy-loaded secondary screens to minimize initial startup parse time & idle memory
+const CleanSquadsScreen = lazy(() =>
+  import('./screens/CleanSquadsScreen').then((m) => ({ default: m.CleanSquadsScreen })),
+);
+const DraftScreen = lazy(() =>
+  import('./screens/DraftScreen').then((m) => ({ default: m.DraftScreen })),
+);
+const HistoryScreen = lazy(() =>
+  import('./screens/HistoryScreen').then((m) => ({ default: m.HistoryScreen })),
+);
+const LobbyScreen = lazy(() =>
+  import('./screens/LobbyScreen').then((m) => ({ default: m.LobbyScreen })),
+);
+const PesTradeScreen = lazy(() =>
+  import('./screens/PesTradeScreen').then((m) => ({ default: m.PesTradeScreen })),
+);
+const SettingsScreen = lazy(() =>
+  import('./screens/SettingsScreen').then((m) => ({ default: m.SettingsScreen })),
+);
+const SyncSquadScreen = lazy(() =>
+  import('./screens/SyncSquadScreen').then((m) => ({ default: m.SyncSquadScreen })),
+);
+const TournamentScreen = lazy(() =>
+  import('./screens/TournamentScreen').then((m) => ({ default: m.TournamentScreen })),
+);
 
 export function App() {
   const { t } = useTranslation();
@@ -69,12 +87,12 @@ export function App() {
     [roomState, screen, setScreen],
   );
 
+  // Trade shortcut combos active in BOTH Online rooms AND Local Hotseat!
   const comboModeActive =
     screen === 'TRADE' &&
-    roomState?.playMode === 'LOCAL_HOTSEAT' &&
-    roomState.trade?.subPhase === 'SELECTING';
+    roomState?.trade?.subPhase === 'SELECTING';
 
-  // Global keyboard shortcuts (disabled while typing inside inputs or during Hotseat blind combo input)
+  // Global keyboard shortcuts (disabled while typing inside inputs or during Trade shortcut input)
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (comboModeActive) return;
@@ -93,11 +111,10 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [comboModeActive, cycleTab, roomState, screen, setScreen, toggleCompareMode, toggleMute]);
 
-  // Universal full-app Gamepad polling (paused on blur / Alt+Tab)
+  // Universal full-app Gamepad polling (paused on blur / Alt+Tab and zero-CPU when disconnected)
   useGamepad(
     windowFocused && screen !== 'SPLASH',
     (action: GamepadAction) => {
-      // Allow active screens (e.g. Draft 5-card Offer or L2/R2 spectate) to intercept first
       const ev = new CustomEvent('opd:gamepad', { detail: action, cancelable: true });
       window.dispatchEvent(ev);
       if (ev.defaultPrevented) return;
@@ -139,6 +156,7 @@ export function App() {
     screen,
     roomState?.phase,
     roomState?.trade?.subPhase,
+    roomState?.trade?.selectionStep,
     renameOpen,
     showFirstRunNickname,
     conflictPrompt,
@@ -179,7 +197,9 @@ export function App() {
         }`}
       >
         <TitleBar onOpenRename={() => setRenameOpen(true)} />
-        <main className="min-h-0 flex-1 overflow-hidden">{renderScreen()}</main>
+        <main className="min-h-0 flex-1 overflow-hidden">
+          <Suspense fallback={null}>{renderScreen()}</Suspense>
+        </main>
         <ControlLegend />
         <ToastStack />
 

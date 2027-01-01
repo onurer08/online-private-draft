@@ -2,7 +2,7 @@ import { audioEngine } from '../audio/audioEngine';
 import type { GamepadAction } from './useGamepad';
 
 const FOCUSABLE_SELECTOR =
-  'button:not([disabled]), input:not([disabled]), [tabindex="0"], [data-gp-focusable="true"]';
+  'button:not([disabled]):not([data-gp-skip="true"]), input:not([disabled]):not([data-gp-skip="true"]), [tabindex="0"]:not([data-gp-skip="true"]), [data-gp-focusable="true"]:not([data-gp-skip="true"])';
 
 export interface GamepadFocusState {
   readonly active: boolean;

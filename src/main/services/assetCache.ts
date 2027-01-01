@@ -7,17 +7,23 @@ import { FC27_ASSETS } from '../../shared/fc27Schema';
 import { logger } from './logger';
 
 const ALLOWED_HOSTS = new Set<string>(FC27_ASSETS.allowedHosts);
+const CACHE_CONTROL_HEADER = 'public, max-age=604800, immutable';
 
-/** Small in-memory LRU cache (keeps decoded asset RAM bounded at ~60 images max) */
+interface AssetEntry {
+  readonly data: Buffer;
+  readonly contentType: string;
+}
+
+/** Small in-memory LRU cache (keeps decoded asset RAM bounded at ~120 small WebPs max) */
 class BoundedLru {
   private readonly max: number;
-  private readonly map = new Map<string, { data: Uint8Array; contentType: string }>();
+  private readonly map = new Map<string, AssetEntry>();
 
   constructor(max: number) {
     this.max = max;
   }
 
-  public get(key: string): { data: Uint8Array; contentType: string } | undefined {
+  public get(key: string): AssetEntry | undefined {
     const hit = this.map.get(key);
     if (!hit) return undefined;
     this.map.delete(key);
@@ -25,7 +31,7 @@ class BoundedLru {
     return hit;
   }
 
-  public set(key: string, value: { data: Uint8Array; contentType: string }): void {
+  public set(key: string, value: AssetEntry): void {
     if (this.map.has(key)) this.map.delete(key);
     this.map.set(key, value);
     if (this.map.size > this.max) {
@@ -42,6 +48,8 @@ class BoundedLru {
 export class AssetCacheService {
   private readonly cacheDir: string;
   private readonly lru = new BoundedLru(MAX_ASSET_LRU_ENTRIES);
+  private readonly inFlight = new Map<string, Promise<AssetEntry | null>>();
+  private cacheDirReady = false;
 
   constructor(cacheDir: string) {
     this.cacheDir = cacheDir;
@@ -54,6 +62,8 @@ export class AssetCacheService {
           'https://ratings-images-prod.pulse.ea.com/*',
           'https://drop-assets.ea.com/*',
           'https://drop-api.ea.com/*',
+          'https://cdn.easysbc.io/*',
+          'https://cdn.futwiz.com/*',
         ],
       },
       (details, callback) => {
@@ -63,6 +73,66 @@ export class AssetCacheService {
         callback({ requestHeaders: headers });
       },
     );
+  }
+
+  private async ensureCacheDir(): Promise<void> {
+    if (this.cacheDirReady) return;
+    await fs.mkdir(this.cacheDir, { recursive: true });
+    this.cacheDirReady = true;
+  }
+
+  private async loadOrFetch(key: string, targetUrl: string): Promise<AssetEntry | null> {
+    const diskDataPath = path.join(this.cacheDir, `${key}.bin`);
+    const diskMetaPath = path.join(this.cacheDir, `${key}.meta`);
+
+    try {
+      const [diskBytes, diskType] = await Promise.all([
+        fs.readFile(diskDataPath),
+        fs.readFile(diskMetaPath, 'utf8'),
+      ]);
+      const entry: AssetEntry = { data: diskBytes, contentType: diskType.trim() || 'image/webp' };
+      this.lru.set(key, entry);
+      return entry;
+    } catch {
+      // cache miss; fetch from allowed EA CDN
+    }
+
+    const res = await fetch(targetUrl, {
+      signal: AbortSignal.timeout(NETWORK_TIMEOUTS.assetFetchMs),
+      headers: { Accept: 'image/webp,image/png,image/*;q=0.8' },
+    });
+    if (!res.ok) return null;
+
+    const contentType = res.headers.get('content-type') ?? 'image/webp';
+    const arrayBuf = await res.arrayBuffer();
+    if (arrayBuf.byteLength === 0) return null;
+    const data = Buffer.from(arrayBuf);
+    const entry: AssetEntry = { data, contentType };
+    this.lru.set(key, entry);
+
+    // Atomic background disk write so renderer gets image bytes immediately without waiting for disk flush
+    void this.persistToDisk(diskDataPath, diskMetaPath, data, contentType);
+    return entry;
+  }
+
+  private async persistToDisk(
+    dataPath: string,
+    metaPath: string,
+    data: Buffer,
+    contentType: string,
+  ): Promise<void> {
+    try {
+      await this.ensureCacheDir();
+      const suffix = `.${process.pid}.${Date.now()}.tmp`;
+      await Promise.all([
+        fs.writeFile(`${dataPath}${suffix}`, data).then(() => fs.rename(`${dataPath}${suffix}`, dataPath)),
+        fs
+          .writeFile(`${metaPath}${suffix}`, contentType, 'utf8')
+          .then(() => fs.rename(`${metaPath}${suffix}`, metaPath)),
+      ]);
+    } catch {
+      // non-fatal disk cache write failure
+    }
   }
 
   public registerProtocol(): void {
@@ -81,61 +151,34 @@ export class AssetCacheService {
         const key = createHash('sha1').update(targetUrl.toString()).digest('hex');
         const memHit = this.lru.get(key);
         if (memHit) {
-          return new Response(Buffer.from(memHit.data), {
+          return new Response(new Uint8Array(memHit.data), {
             status: 200,
             headers: {
               'content-type': memHit.contentType,
-              'cache-control': 'public, max-age=604800',
+              'cache-control': CACHE_CONTROL_HEADER,
             },
           });
         }
 
-        const diskDataPath = path.join(this.cacheDir, `${key}.bin`);
-        const diskMetaPath = path.join(this.cacheDir, `${key}.meta`);
-        try {
-          const [diskBytes, diskType] = await Promise.all([
-            fs.readFile(diskDataPath),
-            fs.readFile(diskMetaPath, 'utf8'),
-          ]);
-          const entry = { data: diskBytes, contentType: diskType.trim() || 'image/webp' };
-          this.lru.set(key, entry);
-          return new Response(Buffer.from(entry.data), {
-            status: 200,
-            headers: {
-              'content-type': entry.contentType,
-              'cache-control': 'public, max-age=604800',
-            },
+        // Deduplicate concurrent fetches for the same portrait / crest
+        let pending = this.inFlight.get(key);
+        if (!pending) {
+          pending = this.loadOrFetch(key, targetUrl.toString()).finally(() => {
+            this.inFlight.delete(key);
           });
-        } catch {
-          // cache miss; fetch from allowed EA CDN
+          this.inFlight.set(key, pending);
         }
 
-        const res = await fetch(targetUrl.toString(), {
-          signal: AbortSignal.timeout(NETWORK_TIMEOUTS.assetFetchMs),
-          headers: { Accept: 'image/webp,image/png,image/*;q=0.8' },
-        });
-        if (!res.ok) {
-          return new Response('Not Found', { status: res.status });
-        }
-        const contentType = res.headers.get('content-type') ?? 'image/webp';
-        const arrayBuf = await res.arrayBuffer();
-        const bytes = new Uint8Array(arrayBuf);
-        if (bytes.byteLength === 0) {
-          return new Response('Empty image', { status: 404 });
+        const entry = await pending;
+        if (!entry) {
+          return new Response('Not Found', { status: 404 });
         }
 
-        await fs.mkdir(this.cacheDir, { recursive: true });
-        await Promise.all([
-          fs.writeFile(diskDataPath, bytes),
-          fs.writeFile(diskMetaPath, contentType, 'utf8'),
-        ]);
-        this.lru.set(key, { data: bytes, contentType });
-
-        return new Response(Buffer.from(bytes), {
+        return new Response(new Uint8Array(entry.data), {
           status: 200,
           headers: {
-            'content-type': contentType,
-            'cache-control': 'public, max-age=604800',
+            'content-type': entry.contentType,
+            'cache-control': CACHE_CONTROL_HEADER,
           },
         });
       } catch (err) {
@@ -147,6 +190,7 @@ export class AssetCacheService {
 
   public async clearImageCache(): Promise<{ freedBytes: number; removedFiles: number }> {
     this.lru.clear();
+    this.cacheDirReady = false;
     let freedBytes = 0;
     let removedFiles = 0;
     try {

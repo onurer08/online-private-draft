@@ -38,6 +38,14 @@ export default defineConfig({
     build: {
       rollupOptions: {
         input: resolve(__dirname, 'src/renderer/index.html'),
+        output: {
+          manualChunks: {
+            'vendor-react': ['react', 'react-dom', 'zustand'],
+            'vendor-motion': ['framer-motion'],
+            'vendor-p2p': ['trystero', 'zod'],
+            'vendor-i18n': ['i18next', 'react-i18next'],
+          },
+        },
       },
     },
   },

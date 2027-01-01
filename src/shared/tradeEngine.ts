@@ -5,7 +5,9 @@ import type {
   Participant,
   PlayerCatalogEntry,
   TradeResolutionItem,
+  TradeSelectionStep,
   TradeState,
+  TradeStepDraft,
   TradeSubmission,
 } from './types';
 
@@ -17,6 +19,8 @@ export function createBlindTradeState(
 ): TradeState {
   return {
     subPhase: 'SELECTING',
+    selectionStep: 'TARGET',
+    stepSubmittedParticipantIds: [],
     currentRound,
     totalRounds,
     lockCount,
@@ -25,6 +29,55 @@ export function createBlindTradeState(
     revealedResults: [],
     completedTrades: previousCompleted,
   };
+}
+
+export function validateTradeStep(
+  actor: Participant,
+  step: TradeSelectionStep,
+  playerId: number,
+  targetParticipantId: string | undefined,
+  existingDraft: TradeStepDraft | undefined,
+  allParticipants: readonly Participant[],
+): { ok: true } | { ok: false; code: OpdErrorCode; message: string } {
+  const actorIds = new Set(
+    actor.roster.slots.map((s) => s.playerId).filter((id): id is number => id !== null),
+  );
+
+  if (step === 'TARGET') {
+    if (!targetParticipantId || targetParticipantId === actor.id) {
+      return { ok: false, code: 'INVALID_STATE', message: 'Select a valid opponent.' };
+    }
+    const target = allParticipants.find((p) => p.id === targetParticipantId);
+    if (!target) {
+      return { ok: false, code: 'PLAYER_UNAVAILABLE', message: 'Target opponent not found.' };
+    }
+    const targetIds = new Set(
+      target.roster.slots.map((s) => s.playerId).filter((id): id is number => id !== null),
+    );
+    if (!targetIds.has(playerId)) {
+      return { ok: false, code: 'PLAYER_UNAVAILABLE', message: 'Target player is not in opponent squad.' };
+    }
+    return { ok: true };
+  }
+
+  if (step === 'PROTECT') {
+    if (!actorIds.has(playerId)) {
+      return { ok: false, code: 'PLAYER_UNAVAILABLE', message: 'Protected player is not in your squad.' };
+    }
+    return { ok: true };
+  }
+
+  // UNWANTED
+  if (!actorIds.has(playerId)) {
+    return { ok: false, code: 'PLAYER_UNAVAILABLE', message: 'Unwanted player is not in your squad.' };
+  }
+  if (existingDraft?.protectedPlayerId === playerId) {
+    return { ok: false, code: 'PLAYER_LOCKED', message: 'Unwanted player cannot also be protected.' };
+  }
+  if (!existingDraft?.targetParticipantId || !existingDraft?.targetPlayerId || !existingDraft?.protectedPlayerId) {
+    return { ok: false, code: 'INVALID_STATE', message: 'Previous trade steps are incomplete.' };
+  }
+  return { ok: true };
 }
 
 export function validateTradeSubmission(

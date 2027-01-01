@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 
 export function buildAssetProxyUrl(rawUrl: string | null | undefined): string | null {
   if (!rawUrl || !rawUrl.startsWith('https://')) return null;
@@ -36,7 +36,11 @@ export function PlayerSilhouetteSvg({ className = '' }: { className?: string }) 
 }
 
 /** Lazy cached player portrait with infinite-loop-safe SVG shadow silhouette fallback */
-export function PlayerPortrait({ url, alt, className = '' }: PlayerPortraitProps) {
+export const PlayerPortrait = memo(function PlayerPortrait({
+  url,
+  alt,
+  className = '',
+}: PlayerPortraitProps) {
   const [failed, setFailed] = useState(false);
   const proxied = buildAssetProxyUrl(url);
 
@@ -59,7 +63,7 @@ export function PlayerPortrait({ url, alt, className = '' }: PlayerPortraitProps
       className={className}
     />
   );
-}
+});
 
 interface FlagImageProps {
   url: string | null | undefined;
@@ -67,7 +71,11 @@ interface FlagImageProps {
   className?: string;
 }
 
-export function FlagImage({ url, alt, className = 'h-3.5 w-5 object-cover' }: FlagImageProps) {
+export const FlagImage = memo(function FlagImage({
+  url,
+  alt,
+  className = 'h-3.5 w-5 object-cover',
+}: FlagImageProps) {
   const [failed, setFailed] = useState(false);
   const proxied = buildAssetProxyUrl(url);
 
@@ -95,4 +103,4 @@ export function FlagImage({ url, alt, className = 'h-3.5 w-5 object-cover' }: Fl
       className={className}
     />
   );
-}
+});

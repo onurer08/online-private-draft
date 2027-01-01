@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { POSITION_LABELS } from '../../shared/constants';
 import type { ClubEntry, PlayerCatalogEntry } from '../../shared/types';
@@ -17,7 +18,7 @@ interface PlayerCardProps {
   onMouseEnter?: () => void;
 }
 
-export function PlayerCard({
+export const PlayerCard = memo(function PlayerCard({
   player,
   club,
   selected = false,
@@ -210,7 +211,7 @@ export function PlayerCard({
       </div>
     </button>
   );
-}
+});
 
 interface MiniPitchCardProps {
   player?: PlayerCatalogEntry;
@@ -225,7 +226,7 @@ interface MiniPitchCardProps {
   onClick?: () => void;
 }
 
-export function MiniPitchCard({
+export const MiniPitchCard = memo(function MiniPitchCard({
   player,
   posLabel,
   isCaptain = false,
@@ -325,4 +326,4 @@ export function MiniPitchCard({
       </div>
     </button>
   );
-}
+});

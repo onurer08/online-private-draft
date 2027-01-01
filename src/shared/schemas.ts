@@ -148,6 +148,15 @@ export const participantSchema = z.object({
   activeOffer: draftOfferSchema.nullable(),
 });
 
+export const tradeSelectionStepSchema = z.enum(['TARGET', 'PROTECT', 'UNWANTED']);
+
+export const tradeStepDraftSchema = z.object({
+  targetParticipantId: z.string().min(1).optional(),
+  targetPlayerId: z.number().int().positive().optional(),
+  protectedPlayerId: z.number().int().positive().optional(),
+  unwantedPlayerId: z.number().int().positive().optional(),
+});
+
 export const tradeSubmissionSchema = z.object({
   protectedPlayerIds: z.array(z.number().int().positive()),
   targetParticipantId: z.string().min(1),
@@ -167,6 +176,8 @@ export const tradeResolutionItemSchema = z.object({
 
 export const tradeStateSchema = z.object({
   subPhase: z.enum(['SELECTING', 'REVEAL_TARGETS', 'REVEAL_RESULTS', 'DONE']),
+  selectionStep: tradeSelectionStepSchema.default('TARGET'),
+  stepSubmittedParticipantIds: z.array(z.string()).default([]),
   currentRound: z.number().int().min(1),
   totalRounds: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   lockCount: z.union([z.literal(1), z.literal(2), z.literal(3)]),
@@ -261,6 +272,16 @@ export const opdFilesRegistrySchema = z.object({
   files: z.array(opdFileRecordSchema),
 });
 
+export const historyPlayerSnapshotSchema = z.object({
+  playerId: z.number().int().positive(),
+  name: z.string(),
+  shortName: z.string(),
+  overall: z.number().int(),
+  primaryPos: z.number().int(),
+  portraitUrl: z.string(),
+  slotKind: slotKindSchema,
+});
+
 export const historyEntrySchema = z.object({
   id: z.string().min(1),
   createdAt: z.string(),
@@ -277,7 +298,9 @@ export const historyEntrySchema = z.object({
       formationName: z.string(),
       managerName: z.string().nullable(),
       avgOverall: z.number(),
+      captainPlayerId: z.number().int().positive().nullable().optional(),
       playerIds: z.array(z.number().int().positive()),
+      players: z.array(historyPlayerSnapshotSchema).optional(),
     }),
   ),
   tournament: tournamentStateSchema,
@@ -343,7 +366,7 @@ export const p2pMessageSchema = z.discriminatedUnion('type', [
     code: opdErrorCodeSchema,
     message: z.string(),
     stateVersion: z.number().int(),
-    details: z.record(z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
+    details: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
   }),
   z.object({
     type: z.literal('STATE_SNAPSHOT'),
@@ -389,6 +412,12 @@ export const p2pMessageSchema = z.discriminatedUnion('type', [
     submission: tradeSubmissionSchema,
   }),
   z.object({
+    type: z.literal('SUBMIT_TRADE_STEP'),
+    step: tradeSelectionStepSchema,
+    targetParticipantId: z.string().min(1).optional(),
+    playerId: z.number().int().positive(),
+  }),
+  z.object({
     type: z.literal('ADVANCE_TRADE_REVEAL'),
   }),
   z.object({
@@ -407,6 +436,7 @@ export const p2pMessageSchema = z.discriminatedUnion('type', [
     permanentPickedIds: z.array(z.number().int().positive()),
     reservedByParticipant: z.record(z.string(), z.array(z.number().int().positive())),
     pendingTradeSubmissions: z.record(z.string(), tradeSubmissionSchema).optional(),
+    pendingTradeDrafts: z.record(z.string(), tradeStepDraftSchema).optional(),
   }),
   z.object({
     type: z.literal('HOST_HANDOVER_ACK'),

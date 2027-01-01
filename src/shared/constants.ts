@@ -2,9 +2,9 @@ import type { FormationDef, FunMultiplier, PositionGroup, RoomSettings } from '.
 
 export const APP_NAME = 'Online Private Draft';
 export const APP_SHORT = 'OPD';
-export const APP_VERSION = '1.0.0';
-export const PROTOCOL_VERSION = 3;
-export const CATALOG_SCHEMA_VERSION = 2;
+export const APP_VERSION = '1.0.1';
+export const PROTOCOL_VERSION = 4;
+export const CATALOG_SCHEMA_VERSION = 3;
 
 /** GitHub repository used for release update checks and XML schema updates */
 export const GITHUB_REPO_OWNER = 'onurer08';
@@ -104,7 +104,7 @@ export const NETWORK_TIMEOUTS = {
 
 export const MIN_DONOR_SQUAD_SIZE = 18;
 export const MIN_DONOR_GK_COUNT = 1;
-export const MAX_ASSET_LRU_ENTRIES = 60;
+export const MAX_ASSET_LRU_ENTRIES = 120;
 
 export const POSITION_LABELS: Readonly<Record<number, string>> = {
   0: 'GK',

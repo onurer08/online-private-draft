@@ -176,6 +176,17 @@ export const useAppStore = create<AppStoreState>((set, get) => {
       audioEngine.play('error');
       const translated = i18n.t(`errors.${err.code}`, { defaultValue: err.message });
       pushToast('error', translated);
+      if (
+        !get().roomState &&
+        get().screen === 'LOBBY' &&
+        (err.code === 'ROOM_NOT_FOUND_OR_HOST_OFFLINE' ||
+          err.code === 'ROOM_FULL' ||
+          err.code === 'DRAFT_ALREADY_STARTED' ||
+          err.code === 'APP_VERSION_MISMATCH')
+      ) {
+        void controllerSingleton?.leaveRoom();
+        set({ screen: 'HOME', natWarning: false });
+      }
     },
     onNatWarning: () => {
       set({ natWarning: true });

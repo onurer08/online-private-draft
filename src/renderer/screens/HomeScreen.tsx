@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
-import { History, LogIn, MonitorPlay, Play, Plus, RefreshCw, Trash2, Users, X } from 'lucide-react';
+import { History, LogIn, MonitorPlay, Play, Plus, Trash2, Users, X } from 'lucide-react';
 import { isValidRoomCode, normalizeRoomCode } from '../../shared/searchNormalize';
 import heroHostImg from '../assets/tiles/hero-host.webp';
 import tileJoinImg from '../assets/tiles/tile-join.webp';
@@ -12,10 +12,6 @@ import { useAppStore } from '../store/useAppStore';
 
 export function HomeScreen() {
   const { t } = useTranslation();
-  const catalog = useAppStore((s) => s.catalog);
-  const catalogLoading = useAppStore((s) => s.catalogLoading);
-  const loadCatalog = useAppStore((s) => s.loadCatalog);
-  const pushToast = useAppStore((s) => s.pushToast);
   const settings = useAppStore((s) => s.settings);
   const savedSessions = useAppStore((s) => s.savedSessions);
   const createOnlineRoom = useAppStore((s) => s.createOnlineRoom);
@@ -70,44 +66,9 @@ export function HomeScreen() {
     <div className="flex h-full w-full flex-col justify-between px-6 py-4 lg:px-9 lg:py-5">
       {/* Top Broadcast Header */}
       <div className="flex shrink-0 items-end justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <span className="h-[2px] w-7 bg-[#B8FF2C]" />
-            <span className="font-display text-xs font-bold uppercase tracking-[0.26em] text-[#B8FF2C]">
-              {t('home.eyebrow')}
-            </span>
-          </div>
-          <h1 className="mt-1 font-display text-4xl font-extrabold italic uppercase leading-none tracking-tight text-[#F4F6F8] lg:text-5xl">
-            {t('app.name')}
-          </h1>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <div className="rounded-[3px] border border-white/12 bg-[#101419]/90 px-3.5 py-1.5 font-display text-xs font-bold uppercase tracking-widest text-[#D0D7E2] tabular-nums">
-            {catalog
-              ? t('home.catalogReady', {
-                  players: catalog.players.length,
-                  clubs: catalog.clubs.length,
-                })
-              : t('home.catalogMissing')}
-          </div>
-          <button
-            type="button"
-            disabled={catalogLoading}
-            title={t('settings.refreshCatalog')}
-            onClick={() =>
-              void loadCatalog(true).then((ok) => {
-                if (ok) {
-                  const count = useAppStore.getState().catalog?.players.length ?? 0;
-                  pushToast('success', t('settings.catalogRebuilt', { players: count }));
-                }
-              })
-            }
-            className="flex h-[30px] w-[30px] items-center justify-center rounded-[3px] border border-white/12 bg-[#101419]/90 text-[#C6D0DC] transition-colors hover:border-[#B8FF2C] hover:text-[#B8FF2C] disabled:opacity-45"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${catalogLoading ? 'animate-spin' : ''}`} />
-          </button>
-        </div>
+        <h1 className="font-display text-4xl font-extrabold italic uppercase leading-none tracking-tight text-[#F4F6F8] lg:text-5xl">
+          {t('app.name')}
+        </h1>
       </div>
 
       {/* Resume Unfinished Autosave Banner */}
@@ -143,6 +104,7 @@ export function HomeScreen() {
         {/* Dominant Hero Tile: Create Online Room */}
         <motion.button
           type="button"
+          data-gp-initial="true"
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}

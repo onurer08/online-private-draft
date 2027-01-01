@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
 import {
   AlertTriangle,
   ArrowLeft,
   Check,
-  Crown,
   Eye,
   Lock,
   UserCheck,
@@ -66,6 +65,8 @@ export function DraftScreen() {
   const [hotseatId, setHotseatId] = useState<string | null>(null);
   const [spectatingId, setSpectatingId] = useState<string | null>(null);
   const [focusedIdx, setFocusedIdx] = useState(0);
+  const focusedIdxRef = useRef(0);
+  focusedIdxRef.current = focusedIdx;
   const [swapSourceSlot, setSwapSourceSlot] = useState<number | null>(null);
 
   const ctrl = getRoomController();
@@ -147,7 +148,7 @@ export function DraftScreen() {
     if (count === 0) return;
 
     const confirmCurrent = (): void => {
-      const candidateId = offer.candidateIds[focusedIdx] ?? offer.candidateIds[0];
+      const candidateId = offer.candidateIds[focusedIdxRef.current] ?? offer.candidateIds[0];
       if (candidateId === undefined) return;
       audioEngine.play('confirm');
       ctrl.pickCard(offer.offerId, candidateId, myActorId);
@@ -194,7 +195,7 @@ export function DraftScreen() {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('opd:gamepad', onGamepad);
     };
-  }, [offer, isSpectating, focusedIdx, myActorId, ctrl]);
+  }, [offer, isSpectating, myActorId, ctrl]);
 
   const offerPlayers = useMemo(() => {
     if (!offer || (offer.kind !== 'CAPTAIN' && offer.kind !== 'PLAYER')) return [];
@@ -554,26 +555,6 @@ export function DraftScreen() {
               />
             ))}
           </div>
-
-          {!isSpectating && swapSourceSlot !== null && (
-            <div className="flex shrink-0 items-center justify-between rounded-[3px] border border-[#B8FF2C]/40 bg-[#161E0B] px-3 py-1 text-xs">
-              <span>{t('draft.swapHint')}</span>
-              {displayedParticipant.roster.slots[swapSourceSlot]?.playerId && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const pid = displayedParticipant.roster.slots[swapSourceSlot]?.playerId;
-                    if (pid) ctrl.setCaptain(pid, myActorId);
-                    setSwapSourceSlot(null);
-                  }}
-                  className="flex items-center gap-1 rounded-[2px] bg-[#B8FF2C] px-2.5 py-0.5 font-display text-[11px] font-extrabold uppercase text-[#080A0D]"
-                >
-                  <Crown className="h-3 w-3" />
-                  {t('draft.setCaptain')}
-                </button>
-              )}
-            </div>
-          )}
         </div>
 
         {/* Right Panel: Live Squad Spectating Selector (NO text log!) */}

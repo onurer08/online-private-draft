@@ -211,6 +211,8 @@ export const EXCLUDED_TEAM_IDS: ReadonlySet<number> = new Set([
   FC27_SPECIAL_IDS.secondaryFreeAgentsTeamId,
   FC27_SPECIAL_IDS.freeAgentManagersTeamId,
   FC27_SPECIAL_IDS.mlsAllStarsTeamId,
+  132727, // Marketing Team 1 (dummy placeholder)
+  132728, // Marketing Team 2 (dummy placeholder)
 ]);
 
 /**
@@ -429,10 +431,16 @@ export const FC27_GENERIC_FORMATION_IDS: readonly number[] = [
 export const FC27_ASSETS = {
   playerPortraitUrl: (playerId: number): string =>
     `https://ratings-images-prod.pulse.ea.com/FC27/components/players/p${playerId}.webp`,
+  clubCrestFallbackUrl: (teamId: number): string =>
+    `https://cdn.easysbc.io/fc27/clubs/${teamId}.png`,
+  clubCrestSecondaryFallbackUrl: (teamId: number): string =>
+    `https://cdn.futwiz.com/assets/img/fc27/badges/${teamId}.png`,
   ratingsApiBaseUrl: 'https://drop-api.ea.com/rating/ea-sports-fc',
   allowedHosts: [
     'ratings-images-prod.pulse.ea.com',
     'drop-assets.ea.com',
     'drop-api.ea.com',
+    'cdn.easysbc.io',
+    'cdn.futwiz.com',
   ] as const,
 } as const;

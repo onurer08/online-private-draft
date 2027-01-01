@@ -87,7 +87,7 @@ export class UserDataStorage {
 
   private async readJsonValidated<T>(
     filePath: string,
-    schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+    schema: z.ZodType<T>,
     fallback: () => T,
   ): Promise<T> {
     try {
@@ -190,10 +190,14 @@ export class UserDataStorage {
 
   public async appendHistory(entry: HistoryEntry): Promise<void> {
     const file = await this.loadHistory();
-    if (file.entries.some((e) => e.id === entry.id)) return;
+    const existingIdx = file.entries.findIndex((e) => e.id === entry.id);
+    const nextEntries =
+      existingIdx >= 0
+        ? file.entries.map((e, i) => (i === existingIdx ? entry : e))
+        : [entry, ...file.entries];
     await this.atomicWriteJson(this.historyPath(), {
       schemaVersion: 1,
-      entries: [entry, ...file.entries],
+      entries: nextEntries,
     });
   }
 

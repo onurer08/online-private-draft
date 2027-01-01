@@ -15,8 +15,8 @@ interface Rect {
 
 /**
  * Unclipped EA SPORTS FC 27-style floating focus frame rendered above the whole UI
- * whenever the user navigates with a gamepad. Tracks the active element smoothly
- * across screens, modals, scroll containers, and pitch slots.
+ * whenever the user navigates with a gamepad. Event-driven via ResizeObserver,
+ * scroll/resize listeners, and DOM mutation observer (zero idle 60fps RAF churn!).
  */
 export function GamepadFocusOverlay() {
   const windowFocused = useAppStore((s) => s.windowFocused);
@@ -38,22 +38,20 @@ export function GamepadFocusOverlay() {
     const el = focusState.element;
     let rafId = 0;
 
-    const measure = (): void => {
+    const measureNow = (): void => {
+      rafId = 0;
       if (!el.isConnected) {
         setRect(null);
         clearGamepadMode();
         return;
       }
-      // Never draw a background element box over the 5-card Offer Overlay or above an open modal
       if (document.querySelector('[data-gp-offer-overlay="true"]') !== null) {
         setRect(null);
-        rafId = requestAnimationFrame(measure);
         return;
       }
       const modals = document.querySelectorAll<HTMLElement>('[data-gp-modal="true"]');
       if (modals.length > 0 && !modals[modals.length - 1]!.contains(el)) {
         setRect(null);
-        rafId = requestAnimationFrame(measure);
         return;
       }
       const r = el.getBoundingClientRect();
@@ -73,11 +71,31 @@ export function GamepadFocusOverlay() {
           return { left: r.left, top: r.top, width: r.width, height: r.height };
         });
       }
-      rafId = requestAnimationFrame(measure);
     };
 
-    rafId = requestAnimationFrame(measure);
-    return () => cancelAnimationFrame(rafId);
+    const scheduleMeasure = (): void => {
+      if (rafId !== 0) return;
+      rafId = requestAnimationFrame(measureNow);
+    };
+
+    scheduleMeasure();
+
+    const resizeObserver = new ResizeObserver(scheduleMeasure);
+    resizeObserver.observe(el);
+
+    const mutationObserver = new MutationObserver(scheduleMeasure);
+    mutationObserver.observe(document.body, { childList: true, subtree: true });
+
+    window.addEventListener('resize', scheduleMeasure, { passive: true });
+    window.addEventListener('scroll', scheduleMeasure, { passive: true, capture: true });
+
+    return () => {
+      if (rafId !== 0) cancelAnimationFrame(rafId);
+      resizeObserver.disconnect();
+      mutationObserver.disconnect();
+      window.removeEventListener('resize', scheduleMeasure);
+      window.removeEventListener('scroll', scheduleMeasure, true);
+    };
   }, [focusState.active, focusState.element, windowFocused]);
 
   if (!focusState.active || !rect || !windowFocused) return null;

@@ -247,8 +247,7 @@ export function SettingsScreen() {
                 className="h-9 border border-white/15 bg-[#080A0D] px-3 focus:border-[#B8FF2C] focus:outline-none"
               />
             </div>
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] text-[#6E7785]">{t('settings.turnNote')}</span>
+            <div className="flex items-center justify-end">
               <button
                 type="button"
                 onClick={() => void saveTurn()}

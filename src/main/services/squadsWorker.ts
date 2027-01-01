@@ -219,7 +219,7 @@ export async function handleExtractCatalog(
         g: Number(team.teamcolor3g ?? 255),
         b: Number(team.teamcolor3b ?? 44),
       },
-      crestUrl: cachedCrests[String(teamId)] ?? null,
+      crestUrl: cachedCrests[String(teamId)] ?? FC27_ASSETS.clubCrestFallbackUrl(teamId),
     });
   }
   clubs.sort((a, b) => b.overall - a.overall || a.name.localeCompare(b.name));
